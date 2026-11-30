@@ -18,7 +18,6 @@ plugins {
 
 rootProject.name = "Nuvio"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
-
 dependencyResolutionManagement {
     repositories {
         google {
@@ -32,11 +31,15 @@ dependencyResolutionManagement {
     }
 }
 
+val desktopOnly = providers.gradleProperty("nuvio.desktopOnly")
+    .map(String::toBoolean)
+    .getOrElse(false)
+
 include(":composeApp")
-include(":androidApp")
+if (!desktopOnly) include(":androidApp")
 include(":desktopSentry")
 if (!System.getProperty("os.name").contains("win", ignoreCase = true)) {
     include(":composeMediaPlayer")
     project(":composeMediaPlayer").projectDir = file("vendor/compose-media-player/mediaplayer")
 }
-include(":baselineprofile")
+if (!desktopOnly) include(":baselineprofile")

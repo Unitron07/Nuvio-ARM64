@@ -36,6 +36,7 @@ try {
         --tests 'com.nuvio.app.features.debrid.*' `
         -x verifyWindowsArm64Inputs -x buildWindowsPlayerBridge `
         -x prepareWindowsPlayerRuntime -x generateWindowsPlayerRuntimeIndex `
+        "-Pnuvio.desktopOnly=true" `
         "-Pnuvio.windows.quickjs.dll=$dll" `
         '-Dorg.gradle.jvmargs=-Xmx6g' '-Pkotlin.compiler.execution.strategy=in-process' `
         --max-workers=2 --no-configuration-cache --no-daemon --console=plain
