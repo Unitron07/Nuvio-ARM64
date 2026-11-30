@@ -126,6 +126,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $vcvars = & $vswhere -latest -products '*' -find 'VC/Auxiliary/Build/vcvarsarm64.bat' | Select-Object -First 1
           ./gradlew.bat :composeApp:buildWindowsPlayerBridge `
+            "-Pnuvio.desktopOnly=true" `
             "-Pnuvio.windows.vcvars.path=$vcvars" `
             "-Pnuvio.webview2.dir=$pwd/build/windows-media-arm64/webview2" `
             "-Pnuvio.windows.libmpv.runtimeDir=$pwd/build/windows-media-arm64/runtime" `
@@ -169,6 +170,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $vcvars = & $vswhere -latest -products '*' -find 'VC/Auxiliary/Build/vcvarsarm64.bat' | Select-Object -First 1
           ./gradlew.bat :composeApp:createDistributable `
+            "-Pnuvio.desktopOnly=true" `
             "-Pnuvio.windows.vcvars.path=$vcvars" `
             "-Pnuvio.webview2.dir=$pwd/build/windows-media-arm64/webview2" `
             "-Pnuvio.windows.libmpv.runtimeDir=$pwd/build/windows-media-arm64/runtime" `
