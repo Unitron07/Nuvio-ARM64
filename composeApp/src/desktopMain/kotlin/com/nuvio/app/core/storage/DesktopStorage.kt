@@ -19,8 +19,8 @@ import kotlin.io.path.exists
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
     private val stores = mutableMapOf<String, Store>()
-    private val DesktopStorage.isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
-    private val DesktopStorage.protectedFileHeader = "NUVIO-DPAPI-1\n".toByteArray(Charsets.US_ASCII)
+    private val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
+    private val protectedFileHeader = "NUVIO-DPAPI-1\n".toByteArray(Charsets.US_ASCII)
 
     val rootDir: Path by lazy {
         resolveAppDataDir().also { Files.createDirectories(it) }
