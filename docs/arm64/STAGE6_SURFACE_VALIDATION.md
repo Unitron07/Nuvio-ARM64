@@ -1,8 +1,11 @@
-# Stage 6 — Surface Pro 11 owner validation
+# Optional Stage 6 — Surface Pro 11 validation
 
-Status: checklist, not completed acceptance. Use only artifacts from the exact
-Stage 6 PR head and a successful run; never substitute Stage 5 binaries. The PR
-must stay draft, unmerged, and no public release is authorized by this procedure.
+This is optional owner QA, not a release gate for any ARM64 candidate or future
+release. The procedures below may help identify hardware-specific defects, but
+skipping them leaves physical install, upgrade and profile-preservation behavior
+unverified. No result is implied unless the owner performs and records the test.
+Use only artifacts from the exact Stage 6 PR head and a successful run; never
+substitute Stage 5 binaries. This document does not authorize a public release.
 
 ## Development image check (available through normal PR CI)
 
@@ -45,7 +48,7 @@ credentials privately; never upload raw logs, tokens, account email or stream UR
    positive discovery test waits for an approved public release; use unit tests
    for positive metadata now. No public release is created for testing.
 
-## MSI validation (pending approved internal candidate)
+## Optional MSI install and upgrade QA (not a release gate)
 
 Do not start until native candidate CI passes and the owner grants access to its
 internal MSI. Match `DEPENDENCY-INVENTORY.json`, `candidate.json`, checksums,
@@ -85,4 +88,5 @@ from CI construction. No owner acceptance is recorded until the owner reports it
 Normal PR CI builds image and owner tools from the exact source, not an MSI.
 Installer construction and metadata-only draft automation require the approved
 ledger workflow on main. The ledger starts empty. Therefore no install/upgrade
-acceptance or ready-to-run Stage 6 MSI is claimed by this document.
+acceptance or ready-to-run Stage 6 MSI is claimed by this document. This optional
+QA is not required for any current or future release.
