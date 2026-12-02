@@ -51,10 +51,12 @@ automatic installation remain disabled.
 
 On Windows ARM64, credential values in desktop preferences and Supabase
 sessions/PKCE verifiers are protected with current-user DPAPI. Ordinary preference
-files keep their existing format. Existing plaintext settings and SDK sessions
-migrate on read; failed decryption leaves the protected file untouched. Debrid and
-MDBList API keys remain local and are excluded from settings-sync payloads. DPAPI
-data does not roam to another Windows user or machine. The owner chose unsigned
+files keep their existing format. Existing plaintext values and SDK sessions
+migrate on read; failed decryption leaves protected data untouched. Debrid, TMDB,
+MDBList and IntroDB API keys, Simkl access tokens, pending provider authorization
+data and saved server credentials use the protected path. Settings sync omits
+those API keys and rewrites legacy profile blobs containing them on the next
+successful pull. DPAPI data does not roam to another Windows user or machine. The owner chose unsigned
 distribution; Windows trust warnings or policy blocks are possible. The existing fork informational
 updater is safer than inherited unchecked download/installer execution and stays
 disabled for automatic installation. Separate Windows-user isolation is mandatory.
