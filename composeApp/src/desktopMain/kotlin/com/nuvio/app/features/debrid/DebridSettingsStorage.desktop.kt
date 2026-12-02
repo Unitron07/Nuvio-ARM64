@@ -83,8 +83,6 @@ internal actual object DebridSettingsStorage {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
         loadCloudLibraryEnabled()?.let { put(cloudLibraryEnabledKey, encodeSyncBoolean(it)) }
         loadPreferredResolverProviderId()?.let { put(preferredResolverProviderIdKey, encodeSyncString(it)) }
-        DebridProviders.all().forEach { provider ->
-        }
         loadInstantPlaybackPreparationLimit()?.let { put(instantPlaybackPreparationLimitKey, encodeSyncInt(it)) }
         loadStreamMaxResults()?.let { put(streamMaxResultsKey, encodeSyncInt(it)) }
         loadStreamSortMode()?.let { put(streamSortModeKey, encodeSyncString(it)) }
