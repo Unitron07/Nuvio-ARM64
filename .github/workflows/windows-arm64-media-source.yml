@@ -54,6 +54,12 @@ jobs:
             -DCLANG_PACKAGES_LTO=ON \
             -G Ninja --fresh -B build_aarch64 -S "$PWD"
           ninja -C build_aarch64 download || true
+          ninja -C build_aarch64 \
+            gcc-binutils-download llvm-wrapper-download mingw-w64-download \
+            mingw-w64-headers-download cppwinrt-download gcc-download \
+            mingw-w64-crt-download gendef-download widl-download rustup-download \
+            llvm-download llvm-compiler-rt-builtin-download llvm-libcxx-download \
+            llvm-compiler-rt-download llvm-openmp-download winpthreads-download
           for source in src_packages/*; do
             test -d "$source/.git" || continue
             if ! git -C "$source" rev-parse --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
@@ -69,7 +75,12 @@ jobs:
             fi
           done
           ninja -C build_aarch64 update
-          ninja -C build_aarch64 mpv
+          ninja -C build_aarch64 llvm-clang
+          if ! ninja -C build_aarch64 mpv; then
+            find build_aarch64/packages -type f -path '*-stamp/*-configure-*.log' \
+              -print -exec tail -n 80 {} \;
+            exit 1
+          fi
           ninja -C build_aarch64 mpv-packaging
       - name: Capture the matching DLL, source trees, build recipe and notices
         shell: bash
