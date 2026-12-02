@@ -11,6 +11,9 @@ on:
       - scripts/windows/package-media-source.py
       - .github/workflows/windows-arm64-media-source.yml
       - scripts/windows/build-media-runtime.ps1
+concurrency:
+  group: media-source-${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
