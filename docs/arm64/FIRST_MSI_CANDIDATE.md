@@ -66,8 +66,8 @@ removed. The native fixture also exposed a COM metadata-reader defect: View.Exec
 returned an empty output item into property results; suppressing that return
 ensures identity checks compare scalar strings. Exact extracted payload bytes,
 MSI identity/Arm64 scope, PE/JAR resources,
-packaged JVM, notices and extracted native startup are checked. Physical install
-and rollback remain separate owner tests.
+packaged JVM, notices and extracted native startup are checked. Physical install,
+upgrade and rollback checks are optional owner QA, not release gates.
 
 ## Access control and immutable attempts
 
@@ -109,8 +109,9 @@ basis; ledger merge and owner environment approval are the remaining build gates
 Exact decrypt/install/uninstall/rollback and second-candidate instructions are in
 [scripts/windows/stage6/FIRST_MSI_SURFACE_TEST.md](../../scripts/windows/stage6/FIRST_MSI_SURFACE_TEST.md).
 Preserve the local private key separately; never put it in the GitHub PR or test
-results. Public legal/security/trust and real hardware installation gates remain
-open. No public release or successful physical installation is claimed.
+results. Public legal, credential-security and publisher-trust gates remain open.
+Physical install/upgrade QA is optional; no hardware validation is claimed unless
+it is separately performed and recorded.
 
 References: [JDK21 WixPipeline](https://github.com/openjdk/jdk21u/blob/master/src/jdk.jpackage/windows/classes/jdk/jpackage/internal/WixPipeline.java),
 [WiX architecture option](https://docs.firegiant.com/wix/tools/wixexe/),

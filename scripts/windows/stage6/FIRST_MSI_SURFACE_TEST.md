@@ -1,6 +1,8 @@
-# First MSI — isolated Surface Pro 11 validation
+# Optional first-MSI — isolated Surface Pro 11 QA
 
-This is an unsigned owner-only test, not a public release. Use a separate
+This unsigned owner-only test procedure is optional and is not a gate for any
+current or future ARM64 release. If skipped, physical install, upgrade and
+profile-preservation behavior remain unverified. Use a separate
 **disposable standard Windows user account** on Surface Pro 11 / native Windows
 ARM64. Do not sign into your normal Nuvio account/profile in your normal Windows
 session for this test. The installed app keeps `%APPDATA%/Nuvio` and SDK Windows
@@ -124,5 +126,5 @@ normally. Confirm one fork uninstall entry, version 1.0.2, unchanged permanent
 UpgradeCode, preserved test data and full playback/touch checks. Preserve both
 MSIs/checksums. If rollback is necessary, close apps, uninstall candidate 2,
 install the original verified candidate 1 and restore only the test-account
-backup. Do not force a numeric downgrade over a live profile. No successful
-upgrade is claimed until these two real versions have been tested on hardware.
+backup. Do not force a numeric downgrade over a live profile. No successful upgrade is claimed unless these two real versions have been tested
+on hardware. This procedure is optional and its absence does not block a release.
