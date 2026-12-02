@@ -2,6 +2,8 @@ package com.nuvio.app.core.auth
 
 import com.nuvio.app.core.storage.DesktopStorage
 import io.github.jan.supabase.auth.SessionManager
+import io.github.jan.supabase.auth.CodeVerifierCache
+import io.github.jan.supabase.auth.SettingsCodeVerifierCache
 import io.github.jan.supabase.auth.SettingsSessionManager
 import io.github.jan.supabase.auth.user.UserSession
 import kotlinx.serialization.encodeToString
@@ -11,6 +13,32 @@ import kotlinx.serialization.json.Json
 internal class DpapiSessionManager : SessionManager {
     private val store = DesktopStorage.store("nuvio_supabase_auth")
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+internal class DpapiCodeVerifierCache : CodeVerifierCache {
+    private val store = DesktopStorage.store("nuvio_supabase_auth")
+    private val legacy = SettingsCodeVerifierCache()
+
+    override suspend fun saveCodeVerifier(codeVerifier: String) {
+        store.putString(CODE_VERIFIER_KEY, codeVerifier)
+    }
+
+    override suspend fun loadCodeVerifier(): String? {
+        store.getString(CODE_VERIFIER_KEY)?.let { return it }
+        val previous = legacy.loadCodeVerifier() ?: return null
+        saveCodeVerifier(previous)
+        legacy.deleteCodeVerifier()
+        return previous
+    }
+
+    override suspend fun deleteCodeVerifier() {
+        store.remove(CODE_VERIFIER_KEY)
+        legacy.deleteCodeVerifier()
+    }
+
+    private companion object {
+        const val CODE_VERIFIER_KEY = "code_verifier"
+    }
+}
     private val legacy = SettingsSessionManager()
 
     override suspend fun saveSession(session: UserSession) {
