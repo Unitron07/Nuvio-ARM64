@@ -1,7 +1,11 @@
 package com.nuvio.app.core.storage
 
+import com.sun.jna.platform.win32.Crypt32Util
+import com.sun.jna.platform.win32.WinCrypt
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.StandardCopyOption
@@ -15,6 +19,8 @@ import kotlin.io.path.exists
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
     private val stores = mutableMapOf<String, Store>()
+    private val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
+    private val protectedFileHeader = "NUVIO-DPAPI-1\n".toByteArray(Charsets.US_ASCII)
 
     val rootDir: Path by lazy {
         resolveAppDataDir().also { Files.createDirectories(it) }
@@ -152,31 +158,66 @@ internal object DesktopStorage {
 
         private fun ensureLoaded() {
             if (loaded) return
-            loaded = true
             properties.clear()
-            if (!file.exists()) return
-            runCatching {
-                Files.newInputStream(file).use { input ->
-                    properties.load(input)
+            if (!file.exists()) {
+                loaded = true
+                return
+            }
+
+            val stored = Files.readAllBytes(file)
+            val isProtected = stored.startsWith(protectedFileHeader)
+            val plaintext = if (isProtected) {
+                check(isWindows) { "This Nuvio settings file is protected for its original Windows user." }
+                Crypt32Util.cryptUnprotectData(
+                    stored.copyOfRange(protectedFileHeader.size, stored.size),
+                    WinCrypt.CRYPTPROTECT_UI_FORBIDDEN,
+                )
+            } else {
+                stored
+            }
+
+            try {
+                try {
+                    ByteArrayInputStream(plaintext).use { input -> properties.load(input) }
+                } catch (failure: Exception) {
+                    properties.clear()
+                    if (isProtected) {
+                        throw IllegalStateException("Protected Nuvio settings could not be read; the file was left intact.", failure)
+                    }
                 }
-            }.onFailure { properties.clear() }
+            } finally {
+                if (isProtected) plaintext.fill(0)
+            }
+
+            loaded = true
+            // Convert legacy plaintext preferences only after the encrypted replacement is safely written.
+            if (isWindows && !isProtected) persist()
         }
 
         private fun persist() {
             Files.createDirectories(file.parent)
             val pending = Files.createTempFile(file.parent, file.fileName.toString(), ".pending")
+            val plaintext = ByteArrayOutputStream().also { properties.store(it, "Nuvio desktop preferences") }.toByteArray()
+            val stored = if (isWindows) {
+                protectedFileHeader + Crypt32Util.cryptProtectData(plaintext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
+            } else {
+                plaintext
+            }
             try {
-                Files.newOutputStream(pending).use { output ->
-                    properties.store(output, "Nuvio desktop preferences")
-                }
+                Files.newOutputStream(pending).use { output -> output.write(stored) }
                 try {
                     Files.move(pending, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING)
                 }
             } finally {
+                plaintext.fill(0)
+                if (stored !== plaintext) stored.fill(0)
                 Files.deleteIfExists(pending)
             }
         }
+
+        private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+            size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
     }
 }
