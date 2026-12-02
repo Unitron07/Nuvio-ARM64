@@ -53,23 +53,23 @@ jobs:
           git config --global user.name github-actions
           git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
           git config --global safe.directory "$PWD"
-          cmake \\
-            -DTARGET_ARCH=x86_64-w64-mingw32 \\
-            -DCOMPILER_TOOLCHAIN=clang \\
-            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \\
-            -DMINGW_INSTALL_PREFIX="$PWD/build_x86_64/x86_64-w64-mingw32" \\
-            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \\
-            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \\
+          cmake \
+            -DTARGET_ARCH=x86_64-w64-mingw32 \
+            -DCOMPILER_TOOLCHAIN=clang \
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \
+            -DMINGW_INSTALL_PREFIX="$PWD/build_x86_64/x86_64-w64-mingw32" \
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \
             -G Ninja --fresh -B build_x86_64 -S "$PWD"
-          cmake \\
-            -DTARGET_ARCH=aarch64-w64-mingw32 \\
-            -DCOMPILER_TOOLCHAIN=clang \\
-            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \\
-            -DMINGW_INSTALL_PREFIX="$PWD/build_aarch64/aarch64-w64-mingw32" \\
-            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \\
-            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \\
-            -DENABLE_CCACHE=ON \\
-            -DCLANG_PACKAGES_LTO=ON \\
+          cmake \
+            -DTARGET_ARCH=aarch64-w64-mingw32 \
+            -DCOMPILER_TOOLCHAIN=clang \
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \
+            -DMINGW_INSTALL_PREFIX="$PWD/build_aarch64/aarch64-w64-mingw32" \
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \
+            -DENABLE_CCACHE=ON \
+            -DCLANG_PACKAGES_LTO=ON \
             -G Ninja --fresh -B build_aarch64 -S "$PWD"
           ninja -C build_aarch64 download || true
           ninja -C build_aarch64 \
@@ -99,8 +99,10 @@ jobs:
           ninja -C build_x86_64 cargo-clean
           ninja -C build_aarch64 llvm-clang
           if ! ninja -C build_aarch64 mpv; then
-            find build_aarch64/packages -type f -path '*-stamp/*-configure-*.log' \
-              -print -exec tail -n 80 {} \;
+            find build_aarch64 -type f -name '*configure*.log' \
+              -print -exec tail -n 80 {} \\\;
+            find build_x86_64 -type f -name '*configure*.log' \
+              -print -exec tail -n 80 {} \\\;
             exit 1
           fi
           ninja -C build_aarch64 mpv-packaging
