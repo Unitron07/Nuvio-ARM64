@@ -50,6 +50,21 @@ jobs:
             -DENABLE_CCACHE=ON \
             -DCLANG_PACKAGES_LTO=ON \
             -G Ninja --fresh -B build_aarch64 -S "$PWD"
+          ninja -C build_aarch64 download || true
+          for source in src_packages/*; do
+            test -d "$source/.git" || continue
+            if ! git -C "$source" rev-parse --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+              git -C "$source" remote set-head origin --auto >/dev/null
+              upstream=$(git -C "$source" symbolic-ref -q refs/remotes/origin/HEAD || true)
+              if [ -z "$upstream" ]; then
+                echo "Cannot identify the default branch for $source" >&2
+                exit 1
+              fi
+              branch="${upstream#refs/remotes/}"
+              git -C "$source" switch --force-create codex-source-capture >/dev/null
+              git -C "$source" branch --set-upstream-to="$branch" codex-source-capture >/dev/null
+            fi
+          done
           ninja -C build_aarch64 update
           ninja -C build_aarch64 mpv
           ninja -C build_aarch64 mpv-packaging
@@ -72,6 +87,7 @@ jobs:
             --extracted-dll "$dll" \
             --output-dir build/media-corresponding-source \
             --builder-commit 1f8d2e76255abc48f0456d9be99b4cab9c6566e6 \
+            --application-source-commit "$SOURCE_REF" \
             --configure-arguments 'TARGET_ARCH=aarch64-w64-mingw32; COMPILER_TOOLCHAIN=clang; CMAKE_INSTALL_PREFIX=clang_root; MINGW_INSTALL_PREFIX=build_aarch64/aarch64-w64-mingw32; SINGLE_SOURCE_LOCATION=src_packages; RUSTUP_LOCATION=clang_root/install_rustup; ENABLE_CCACHE=ON; CLANG_PACKAGES_LTO=ON; generator=Ninja'
           rm -rf build/media-corresponding-source/extracted
           python - <<'PY'
