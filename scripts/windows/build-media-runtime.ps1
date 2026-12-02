@@ -1,4 +1,7 @@
-param([string]$BuildRoot = "$PSScriptRoot/../../build/windows-media-arm64")
+param(
+    [string]$BuildRoot = "$PSScriptRoot/../../build/windows-media-arm64",
+    [string]$SourceBuildDirectory = ''
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'Arm64') {
@@ -63,6 +66,7 @@ if (${SourceBuildDirectory}) {
     $mpvHash = $mediaProvenance.builderArchive.sha256
     $mediaNoticesPath = Join-Path $sourceRoot 'notices/media'
     $licenseIndexPath = Join-Path $mediaNoticesPath 'LICENSE-INDEX.json'
+    if (-not ($mediaProvenance.PSObject.Properties.Name -contains 'licenseNotices') -or -not $mediaProvenance.licenseNotices.sha256) { throw 'Hashed media license notice provenance is required.' }
     if (-not (Test-Path -LiteralPath $licenseIndexPath)) { throw 'Media dependency license index is missing.' }
     if ($mediaProvenance.licenseNotices.sha256 -and
         (Get-FileHash -LiteralPath $licenseIndexPath -Algorithm SHA256).Hash -ine $mediaProvenance.licenseNotices.sha256) {
