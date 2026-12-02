@@ -76,10 +76,11 @@ jobs:
           rm -rf build/media-corresponding-source/extracted
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
           path = Path("build/media-corresponding-source/provenance.json")
           data = json.loads(path.read_text(encoding="utf-8"))
-          data["applicationSourceCommit"] = "$SOURCE_REF"
+          data["applicationSourceCommit"] = os.environ["SOURCE_REF"]
           data["workflowRun"] = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           data["containerImage"] = "ghcr.io/shinchiro/archlinux:latest"
           path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
