@@ -128,9 +128,11 @@ internal object DesktopStorage {
         fun getSecretString(key: String): String? = synchronized(lock) {
             ensureLoaded()
             val stored = properties.getProperty(key) ?: return@synchronized null
-            if (!DesktopStorage.isWindows) return@synchronized stored
             if (stored.startsWith(DesktopStorage.protectedSecretPrefix)) {
+                check(DesktopStorage.isWindows) { "This Nuvio credential is protected for its original Windows user." }
                 DesktopStorage.unprotectSecret(stored)
+            } else if (!DesktopStorage.isWindows) {
+                stored
             } else {
                 properties.setProperty(key, DesktopStorage.protectSecret(stored))
                 persist()
