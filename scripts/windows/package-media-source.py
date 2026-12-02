@@ -69,7 +69,15 @@ def main() -> None:
     bundle.mkdir()
 
     recipe = bundle / "mpv-winbuild-cmake"
-    copy_tree(builder, recipe)
+    recipe.mkdir()
+    recipe_tar = output / "builder-source.tar"
+    subprocess.run(
+        ["git", "-C", str(builder), "archive", "--format=tar",
+         "--output", str(recipe_tar), args.builder_commit],
+        check=True,
+    )
+    subprocess.run(["tar", "-xf", str(recipe_tar), "-C", str(recipe)], check=True)
+    recipe_tar.unlink()
     cache_copy = bundle / "src_packages"
     copy_tree(source_cache, cache_copy)
 
@@ -187,8 +195,12 @@ def main() -> None:
     shutil.copy2(archive, archive_out)
 
     source_tar = output / "CORRESPONDING-SOURCE.tar.zst"
-    with tarfile.open(source_tar, "w:zst") as tar:
-        tar.add(bundle, arcname="corresponding-source", recursive=True)
+    subprocess.run(
+        ["tar", "--zstd", "--sort=name", "--mtime=UTC 1970-01-01",
+         "--owner=0", "--group=0", "--numeric-owner", "-cf",
+         str(source_tar), "-C", str(output), "corresponding-source"],
+        check=True,
+    )
 
     result = dict(manifest)
     result["correspondingSource"] = {
