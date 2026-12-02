@@ -49,8 +49,9 @@ full static dependency/source closure remains open in NATIVE-NOTICES.md. The own
 chose unsigned distribution; the decision is recorded. Public distribution and
 automatic installation remain disabled.
 
-On Windows ARM64, desktop preference files and Supabase sessions/PKCE verifiers
-are protected with current-user DPAPI. Existing plaintext settings and SDK sessions
+On Windows ARM64, credential values in desktop preferences and Supabase
+sessions/PKCE verifiers are protected with current-user DPAPI. Ordinary preference
+files keep their existing format. Existing plaintext settings and SDK sessions
 migrate on read; failed decryption leaves the protected file untouched. Debrid and
 MDBList API keys remain local and are excluded from settings-sync payloads. DPAPI
 data does not roam to another Windows user or machine. The owner chose unsigned

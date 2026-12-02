@@ -127,7 +127,7 @@ publish bypass.
   unresolved. Existing build provenance/hashes and runtime closure are not legal
   clearance. Include QuickJS, Vulkan, WebView2, JDK, Skiko and all other shipped
   dependencies in the final review. Retain original upstream and vendor licenses.
-- Windows ARM64 desktop settings are protected with current-user DPAPI encryption.
+- Windows ARM64 credential values in desktop preferences are protected with current-user DPAPI encryption; ordinary preferences keep their existing format.
   Legacy plaintext settings and Supabase sessions/PKCE verifiers migrate when read;
   failed DPAPI decryption fails closed and leaves the protected file intact. Debrid
   and MDBList API keys stay local and are no longer included in settings-sync

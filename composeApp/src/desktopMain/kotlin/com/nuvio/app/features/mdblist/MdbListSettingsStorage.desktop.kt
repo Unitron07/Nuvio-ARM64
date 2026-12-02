@@ -38,8 +38,8 @@ internal actual object MdbListSettingsStorage {
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
     actual fun saveEnabled(enabled: Boolean) = saveBoolean(enabledKey, enabled)
-    actual fun loadApiKey(): String? = loadString(apiKey)
-    actual fun saveApiKey(apiKey: String) = saveString(this.apiKey, apiKey)
+    actual fun loadApiKey(): String? = store.getSecretString(ProfileScopedKey.of(apiKey))
+    actual fun saveApiKey(apiKey: String) = store.putSecretString(ProfileScopedKey.of(this.apiKey), apiKey)
     actual fun loadUseImdb(): Boolean? = loadBoolean(useImdbKey)
     actual fun saveUseImdb(enabled: Boolean) = saveBoolean(useImdbKey, enabled)
     actual fun loadUseTmdb(): Boolean? = loadBoolean(useTmdbKey)

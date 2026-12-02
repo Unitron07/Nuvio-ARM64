@@ -16,11 +16,11 @@ internal class DpapiSessionManager : SessionManager {
     private val legacy = SettingsSessionManager()
 
     override suspend fun saveSession(session: UserSession) {
-        store.putString(SESSION_KEY, json.encodeToString(session))
+        store.putSecretString(SESSION_KEY, json.encodeToString(session))
     }
 
     override suspend fun loadSession(): UserSession? {
-        store.getString(SESSION_KEY)?.let { encoded ->
+        store.getSecretString(SESSION_KEY)?.let { encoded ->
             return runCatching { json.decodeFromString<UserSession>(encoded) }
                 .getOrElse { throw IllegalStateException("The protected Nuvio sign-in session could not be read.", it) }
         }

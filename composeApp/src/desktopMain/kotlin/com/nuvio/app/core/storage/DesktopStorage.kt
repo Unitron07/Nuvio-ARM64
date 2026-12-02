@@ -4,13 +4,13 @@ import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.platform.win32.WinCrypt
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.StandardCopyOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.Base64
 import java.util.Comparator
 import java.util.Locale
 import java.util.Properties
@@ -20,7 +20,7 @@ internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
     private val stores = mutableMapOf<String, Store>()
     private val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
-    private val protectedFileHeader = "NUVIO-DPAPI-1\n".toByteArray(Charsets.US_ASCII)
+    private const val protectedSecretPrefix = "NUVIO-DPAPI-SECRET-1:"
 
     val rootDir: Path by lazy {
         resolveAppDataDir().also { Files.createDirectories(it) }
@@ -32,6 +32,34 @@ internal object DesktopStorage {
 
     fun store(name: String): Store = synchronized(stores) {
         stores.getOrPut(name) { Store(rootDir.resolve("$name.properties")) }
+    }
+
+    private fun protectSecret(value: String): String {
+        val plaintext = value.toByteArray(StandardCharsets.UTF_8)
+        val protected = try {
+            Crypt32Util.cryptProtectData(plaintext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
+        } finally {
+            plaintext.fill(0)
+        }
+        return protectedSecretPrefix + Base64.getEncoder().encodeToString(protected).also { protected.fill(0) }
+    }
+
+    private fun unprotectSecret(value: String): String {
+        val ciphertext = try {
+            Base64.getDecoder().decode(value.removePrefix(protectedSecretPrefix))
+        } catch (failure: IllegalArgumentException) {
+            throw IllegalStateException("A protected Nuvio credential is malformed.", failure)
+        }
+        val plaintext = try {
+            Crypt32Util.cryptUnprotectData(ciphertext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
+        } finally {
+            ciphertext.fill(0)
+        }
+        return try {
+            String(plaintext, StandardCharsets.UTF_8)
+        } finally {
+            plaintext.fill(0)
+        }
     }
 
     fun wipe() {
@@ -97,6 +125,27 @@ internal object DesktopStorage {
             properties.getProperty(key)
         }
 
+        fun getSecretString(key: String): String? = synchronized(lock) {
+            ensureLoaded()
+            val stored = properties.getProperty(key) ?: return@synchronized null
+            if (!DesktopStorage.isWindows) return@synchronized stored
+            if (stored.startsWith(DesktopStorage.protectedSecretPrefix)) {
+                DesktopStorage.unprotectSecret(stored)
+            } else {
+                properties.setProperty(key, DesktopStorage.protectSecret(stored))
+                persist()
+                stored
+            }
+        }
+
+        fun putSecretString(key: String, value: String?) {
+            if (value == null) {
+                remove(key)
+            } else {
+                putString(key, if (DesktopStorage.isWindows) DesktopStorage.protectSecret(value) else value)
+            }
+        }
+
         fun putString(key: String, value: String?) = synchronized(lock) {
             ensureLoaded()
             val changed = if (value == null) {
@@ -158,66 +207,31 @@ internal object DesktopStorage {
 
         private fun ensureLoaded() {
             if (loaded) return
-            properties.clear()
-            if (!file.exists()) {
-                loaded = true
-                return
-            }
-
-            val stored = Files.readAllBytes(file)
-            val isProtected = stored.startsWith(DesktopStorage.protectedFileHeader)
-            val plaintext = if (isProtected) {
-                check(DesktopStorage.isWindows) { "This Nuvio settings file is protected for its original Windows user." }
-                Crypt32Util.cryptUnprotectData(
-                    stored.copyOfRange(DesktopStorage.protectedFileHeader.size, stored.size),
-                    WinCrypt.CRYPTPROTECT_UI_FORBIDDEN,
-                )
-            } else {
-                stored
-            }
-
-            try {
-                try {
-                    ByteArrayInputStream(plaintext).use { input -> properties.load(input) }
-                } catch (failure: Exception) {
-                    properties.clear()
-                    if (isProtected) {
-                        throw IllegalStateException("Protected Nuvio settings could not be read; the file was left intact.", failure)
-                    }
-                }
-            } finally {
-                if (isProtected) plaintext.fill(0)
-            }
-
             loaded = true
-            // Convert legacy plaintext preferences only after the encrypted replacement is safely written.
-            if (DesktopStorage.isWindows && !isProtected) persist()
+            properties.clear()
+            if (!file.exists()) return
+            runCatching {
+                Files.newInputStream(file).use { input ->
+                    properties.load(input)
+                }
+            }.onFailure { properties.clear() }
         }
 
         private fun persist() {
             Files.createDirectories(file.parent)
             val pending = Files.createTempFile(file.parent, file.fileName.toString(), ".pending")
-            val plaintext = ByteArrayOutputStream().also { properties.store(it, "Nuvio desktop preferences") }.toByteArray()
-            val stored = if (DesktopStorage.isWindows) {
-                DesktopStorage.protectedFileHeader + Crypt32Util.cryptProtectData(plaintext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
-            } else {
-                plaintext
-            }
             try {
-                Files.newOutputStream(pending).use { output -> output.write(stored) }
+                Files.newOutputStream(pending).use { output ->
+                    properties.store(output, "Nuvio desktop preferences")
+                }
                 try {
                     Files.move(pending, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING)
                 }
             } finally {
-                plaintext.fill(0)
-                if (stored !== plaintext) stored.fill(0)
                 Files.deleteIfExists(pending)
             }
         }
-
-        private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
-            size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
     }
 }
