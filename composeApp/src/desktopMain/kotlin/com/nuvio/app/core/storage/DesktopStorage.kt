@@ -19,8 +19,8 @@ import kotlin.io.path.exists
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
     private val stores = mutableMapOf<String, Store>()
-    private val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
-    private val protectedFileHeader = "NUVIO-DPAPI-1\n".toByteArray(Charsets.US_ASCII)
+    private val DesktopStorage.isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
+    private val DesktopStorage.protectedFileHeader = "NUVIO-DPAPI-1\n".toByteArray(Charsets.US_ASCII)
 
     val rootDir: Path by lazy {
         resolveAppDataDir().also { Files.createDirectories(it) }
@@ -165,11 +165,11 @@ internal object DesktopStorage {
             }
 
             val stored = Files.readAllBytes(file)
-            val isProtected = stored.startsWith(protectedFileHeader)
+            val isProtected = stored.startsWith(DesktopStorage.protectedFileHeader)
             val plaintext = if (isProtected) {
-                check(isWindows) { "This Nuvio settings file is protected for its original Windows user." }
+                check(DesktopStorage.isWindows) { "This Nuvio settings file is protected for its original Windows user." }
                 Crypt32Util.cryptUnprotectData(
-                    stored.copyOfRange(protectedFileHeader.size, stored.size),
+                    stored.copyOfRange(DesktopStorage.protectedFileHeader.size, stored.size),
                     WinCrypt.CRYPTPROTECT_UI_FORBIDDEN,
                 )
             } else {
@@ -191,15 +191,15 @@ internal object DesktopStorage {
 
             loaded = true
             // Convert legacy plaintext preferences only after the encrypted replacement is safely written.
-            if (isWindows && !isProtected) persist()
+            if (DesktopStorage.isWindows && !isProtected) persist()
         }
 
         private fun persist() {
             Files.createDirectories(file.parent)
             val pending = Files.createTempFile(file.parent, file.fileName.toString(), ".pending")
             val plaintext = ByteArrayOutputStream().also { properties.store(it, "Nuvio desktop preferences") }.toByteArray()
-            val stored = if (isWindows) {
-                protectedFileHeader + Crypt32Util.cryptProtectData(plaintext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
+            val stored = if (DesktopStorage.isWindows) {
+                DesktopStorage.protectedFileHeader + Crypt32Util.cryptProtectData(plaintext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
             } else {
                 plaintext
             }
