@@ -1,0 +1,96 @@
+name: Windows ARM64 media build with corresponding source
+on:
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Immutable application source commit for the source build record
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - scripts/windows/package-media-source.py
+      - .github/workflows/windows-arm64-media-source.yml
+      - scripts/windows/build-media-runtime.ps1
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    container:
+      image: ghcr.io/shinchiro/archlinux:latest
+    steps:
+      - name: Check out application source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.source_ref || github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out pinned mpv builder
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: shinchiro/mpv-winbuild-cmake
+          ref: 1f8d2e76255abc48f0456d9be99b4cab9c6566e6
+          path: builder
+          persist-credentials: false
+      - name: Build ARM64 libmpv from captured source revisions
+        shell: bash
+        working-directory: builder
+        run: |
+          set -euo pipefail
+          git config --global user.name github-actions
+          git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git config --global safe.directory "$PWD"
+          cmake \
+            -DTARGET_ARCH=aarch64-w64-mingw32 \
+            -DCOMPILER_TOOLCHAIN=clang \
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \
+            -DMINGW_INSTALL_PREFIX="$PWD/build_aarch64/aarch64-w64-mingw32" \
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \
+            -DENABLE_CCACHE=ON \
+            -DCLANG_PACKAGES_LTO=ON \
+            -G Ninja --fresh -B build_aarch64 -S "$PWD"
+          ninja -C build_aarch64 update
+          ninja -C build_aarch64 mpv
+          ninja -C build_aarch64 mpv-packaging
+      - name: Capture the matching DLL, source trees, build recipe and notices
+        shell: bash
+        env:
+          SOURCE_REF: ${{ inputs.source_ref || github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/media-corresponding-source/extracted
+          archive=$(find builder/build_aarch64 -maxdepth 1 -type f -name 'mpv-dev-aarch64*.7z' -print -quit)
+          test -n "$archive"
+          7z x -y "$archive" -obuild/media-corresponding-source/extracted
+          dll=$(find build/media-corresponding-source/extracted -type f -iname 'libmpv-2.dll' -print -quit)
+          test -n "$dll"
+          python scripts/windows/package-media-source.py \
+            --builder-root builder \
+            --build-dir builder/build_aarch64 \
+            --archive "$archive" \
+            --extracted-dll "$dll" \
+            --output-dir build/media-corresponding-source \
+            --builder-commit 1f8d2e76255abc48f0456d9be99b4cab9c6566e6 \
+            --configure-arguments 'TARGET_ARCH=aarch64-w64-mingw32; COMPILER_TOOLCHAIN=clang; CMAKE_INSTALL_PREFIX=clang_root; MINGW_INSTALL_PREFIX=build_aarch64/aarch64-w64-mingw32; SINGLE_SOURCE_LOCATION=src_packages; RUSTUP_LOCATION=clang_root/install_rustup; ENABLE_CCACHE=ON; CLANG_PACKAGES_LTO=ON; generator=Ninja'
+          rm -rf build/media-corresponding-source/extracted
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("build/media-corresponding-source/provenance.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          data["applicationSourceCommit"] = "$SOURCE_REF"
+          data["workflowRun"] = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          data["containerImage"] = "ghcr.io/shinchiro/archlinux:latest"
+          path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          sha256sum build/media-corresponding-source/CORRESPONDING-SOURCE.tar.zst \
+            build/media-corresponding-source/runtime/libmpv-2.dll \
+            build/media-corresponding-source/provenance.json
+      - name: Upload source-closed ARM64 media build
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-arm64-media-corresponding-source
+          path: build/media-corresponding-source/
+          if-no-files-found: error
+          retention-days: 30
