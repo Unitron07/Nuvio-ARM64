@@ -1,4 +1,5 @@
 """Resolve an owner-reviewed ledger record; no mutable branch may select build code."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -35,7 +36,8 @@ def prepare(candidate_id, api):
             raise ValueError("MSI sequence or fork version already allocated")
     values = version(record["upstream_tag"], record["revision"], sequence)
     return record | values | {"prerelease": release["prerelease"] or "-" in record["upstream_tag"],
-                              "upstream_url": release["html_url"]}
+                              "upstream_url": release["html_url"],
+                              "upstream_release_notes": release.get("body") or ""}
 
 
 def assert_first_attempt(candidate_id, api, run_id, attempt):
@@ -69,3 +71,5 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         for key in ["downstream_sha", "version", "package_version", "delivery_recipient", "upstream_tag", "upstream_sha"]:
             output.write(f"{key}={candidate[key]}\n")
+        notes_b64 = base64.b64encode(candidate["upstream_release_notes"].encode("utf-8")).decode("ascii")
+        output.write(f"upstream_notes_b64={notes_b64}\n")
