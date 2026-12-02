@@ -90,7 +90,7 @@ jobs:
                 exit 1
               fi
               branch="${default_branch#refs/remotes/}"
-              git -C "$source" fetch --no-tags origin "$branch" >/dev/null
+              git -C "$source" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" >/dev/null
               git -C "$source" switch --force-create codex-source-capture >/dev/null
               git -C "$source" branch --set-upstream-to="origin/$branch" codex-source-capture >/dev/null
             fi
