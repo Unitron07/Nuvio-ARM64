@@ -54,6 +54,21 @@ if ($SourceBuildDirectory) {
         (Get-FileHash -LiteralPath $mpvArchivePath -Algorithm SHA256).Hash -ine $mediaProvenance.builderArchive.sha256) {
         throw 'The source-build archive is missing or does not match provenance.'
     }
+    $mediaNoticesPath = Join-Path $sourceRoot 'notices/media'
+    $licenseIndexPath = Join-Path $mediaNoticesPath 'LICENSE-INDEX.json'
+    if (-not (Test-Path -LiteralPath $licenseIndexPath)) { throw 'Media dependency license index is missing.' }
+    $licenseEntries = @(Get-Content -LiteralPath $licenseIndexPath -Raw | ConvertFrom-Json)
+    if ($licenseEntries.Count -eq 0) { throw 'Media dependency license index is empty.' }
+    foreach ($entry in $licenseEntries) {
+        $relative = [string]$entry.path
+        if ([IO.Path]::IsPathRooted($relative) -or $relative.Split('/') -contains '..') { throw 'Unsafe path in media license index.' }
+        $noticeFile = Join-Path $mediaNoticesPath ($relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
+        if (-not (Test-Path -LiteralPath $noticeFile -PathType Leaf)) { throw "Indexed media license file is missing: $relative" }
+        if ((Get-FileHash -LiteralPath $noticeFile -Algorithm SHA256).Hash -ine $entry.sha256) { throw "Media license hash mismatch: $relative" }
+    }
+    $buildMediaNotices = Join-Path $BuildRoot 'notices/media'
+    New-Item -ItemType Directory -Force $buildMediaNotices | Out-Null
+    Copy-Item -Path (Join-Path $mediaNoticesPath '*') -Destination $buildMediaNotices -Recurse -Force
     $repos = @($mediaProvenance.resolvedSourceRepositories)
     $mpvRepo = $repos | Where-Object { $_.name -ieq 'mpv' } | Select-Object -First 1
     $ffmpegRepo = $repos | Where-Object { $_.name -ieq 'ffmpeg' } | Select-Object -First 1
