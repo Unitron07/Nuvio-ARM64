@@ -14,6 +14,19 @@ $image=(Resolve-Path 'composeApp/build/compose/binaries/main/app/Nuvio-ARM64').P
 $destination=Join-Path $pwd 'build/stage6-installer'
 New-Item -ItemType Directory -Force $destination | Out-Null
 if (Get-ChildItem -LiteralPath $destination -Force) { throw 'Use an empty output directory. Never replace candidate bytes.' }
+$mediaProvenancePath=Join-Path $pwd 'build/windows-media-arm64/provenance.json'
+if (-not (Test-Path -LiteralPath $mediaProvenancePath)) { throw 'Media provenance is required for a candidate.' }
+$mediaProvenance=Get-Content -LiteralPath $mediaProvenancePath -Raw | ConvertFrom-Json
+if ($mediaProvenance.nativeLicenseAndCorrespondingSourceClosure -ne $true) {
+    throw 'The candidate DLL must be built with its matching corresponding-source bundle.'
+}
+$sourceBundle=Join-Path $pwd 'build/windows-media-arm64/CORRESPONDING-SOURCE.tar.zst'
+if (-not (Test-Path -LiteralPath $sourceBundle)) { throw 'The matching media source bundle is missing.' }
+if ((Get-FileHash -LiteralPath $sourceBundle -Algorithm SHA256).Hash -ine $mediaProvenance.correspondingSourceSha256) {
+    throw 'The media source archive does not match the source-closure provenance.'
+}
+Copy-Item -LiteralPath $sourceBundle -Destination (Join-Path $destination 'CORRESPONDING-SOURCE.tar.zst')
+Copy-Item -LiteralPath $mediaProvenancePath -Destination (Join-Path $destination 'NATIVE-SOURCE-PROVENANCE.json')
 $cfg=Get-Content "$image/app/Nuvio-ARM64.cfg" -Raw
 if ($cfg -notmatch 'com.nuvio.app.MainKt' -or $cfg.Contains([IO.Path]::GetFullPath($pwd))) { throw 'Unexpected or checkout-dependent launcher.' }
 # Install known notices beside the app, retaining JDK legal/ and JAR META-INF notices.
@@ -69,7 +82,7 @@ Copy-Item build/windows-media-arm64/provenance.json "$destination/NATIVE-PROVENA
 Copy-Item $licenses "$destination/notices" -Recurse
 @('UNSIGNED OWNER-ONLY TEST CANDIDATE. PUBLIC DISTRIBUTION IS NOT CLEARED.',
   "Application source=$source", "Packaging recipe=$RecipeCommit",
-  'Native licensing/corresponding-source closure remains unresolved. Preserve test profile isolation.') | Set-Content "$destination/STATUS.txt"
+  'The matching native corresponding-source archive is included in this internal candidate. Public distribution remains disabled pending final source and release review.') | Set-Content "$destination/STATUS.txt"
 Get-ChildItem -LiteralPath $destination -Recurse -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object FullName | ForEach-Object {
     "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetRelativePath($destination,$_.FullName).Replace('\','/'))"
 } | Set-Content "$destination/SHA256SUMS.txt"
