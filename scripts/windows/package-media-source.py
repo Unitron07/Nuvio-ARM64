@@ -158,8 +158,6 @@ def main() -> None:
             "buildCommands": [
                 "ninja -C build_aarch64 download || true",
                 "download the pinned-recipe toolchain sources",
-                "attach tracking branches to detached source-cache checkouts",
-                "ninja -C build_aarch64 update",
                 "ninja -C build_x86_64 llvm",
                 "ninja -C build_x86_64 rustup",
                 "ninja -C build_x86_64 cargo-clean",
