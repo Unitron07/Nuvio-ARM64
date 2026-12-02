@@ -48,6 +48,7 @@ def main() -> None:
     parser.add_argument("--extracted-dll", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--builder-commit", required=True)
+    parser.add_argument("--application-source-commit", required=True)
     parser.add_argument("--configure-arguments", required=True)
     args = parser.parse_args()
 
@@ -56,6 +57,9 @@ def main() -> None:
     archive = args.archive.resolve()
     dll = args.extracted_dll.resolve()
     output = args.output_dir.resolve()
+    actual_builder_commit = git_value(builder, "rev-parse", "HEAD")
+    if actual_builder_commit != args.builder_commit:
+        raise SystemExit("The checked-out builder does not match its pinned commit.")
     source_cache = builder / "src_packages"
     if not source_cache.is_dir() or not build_dir.is_dir():
         raise SystemExit("The builder source cache or build directory is missing.")
@@ -152,11 +156,14 @@ def main() -> None:
             "commit": args.builder_commit,
             "configureArguments": args.configure_arguments,
             "buildCommands": [
+                "ninja -C build_aarch64 download || true",
+                "attach tracking branches to detached source-cache checkouts before update",
                 "ninja -C build_aarch64 update",
                 "ninja -C build_aarch64 mpv",
                 "ninja -C build_aarch64 mpv-packaging",
             ],
         },
+        "applicationSourceCommit": args.application_source_commit,
         "resolvedSourceRepositories": repos,
         "licenseFiles": licenses,
         "sourceTreeDirectories": [
