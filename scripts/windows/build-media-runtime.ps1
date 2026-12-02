@@ -83,14 +83,16 @@ $notices = Join-Path $BuildRoot 'notices'
 New-Item -ItemType Directory -Force $notices | Out-Null
 Copy-Item "$loader/LICENSE*" $notices
 Copy-Item "$headers/LICENSE*" $notices
+$sourceSha256 = if ($sourceClosed) { (Get-FileHash -LiteralPath $sourceBundlePath -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
+$buildPurpose = if ($sourceClosed) { 'Source-built ARM64 media binary and exact corresponding-source archive.' } else { 'Development-only prebuilt media runtime; not cleared for distribution.' }
 [ordered]@{
     architecture='arm64'; mpvArchiveSha256=$mpvHash
     mpv=$mpvRevision; ffmpeg=$ffmpegRevision
     mediaBuilder='1f8d2e76255abc48f0456d9be99b4cab9c6566e6'
     nativeLicenseAndCorrespondingSourceClosure=$sourceClosed
-    correspondingSourceSha256=if ($sourceClosed) { (Get-FileHash -LiteralPath $sourceBundlePath -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
+    correspondingSourceSha256=$sourceSha256
     vulkanLoader=$loaderPin; vulkanHeaders=$headersPin; webview2Version='1.0.4078.44'
-    purpose=if ($sourceClosed) { 'Source-built ARM64 media binary and exact corresponding-source archive.' } else { 'Development-only prebuilt media runtime; not cleared for distribution.' }
+    purpose=$buildPurpose
     files=@(Get-ChildItem $runtime -Filter '*.dll' | ForEach-Object {
         @{name=$_.Name;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
     })
