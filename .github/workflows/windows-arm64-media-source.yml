@@ -35,6 +35,16 @@ jobs:
           ref: 1f8d2e76255abc48f0456d9be99b4cab9c6566e6
           path: builder
           persist-credentials: false
+      - name: Restore pinned media toolchain cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            builder/clang_root
+            builder/build_x86_64
+            builder/build_aarch64
+          key: mpv-arm64-toolchain-1f8d2e76255abc48f0456d9be99b4cab9c6566e6-${{ github.run_id }}
+          restore-keys: |
+            mpv-arm64-toolchain-1f8d2e76255abc48f0456d9be99b4cab9c6566e6-
       - name: Build ARM64 libmpv from captured source revisions
         shell: bash
         working-directory: builder
@@ -43,15 +53,23 @@ jobs:
           git config --global user.name github-actions
           git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
           git config --global safe.directory "$PWD"
-          cmake \
-            -DTARGET_ARCH=aarch64-w64-mingw32 \
-            -DCOMPILER_TOOLCHAIN=clang \
-            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \
-            -DMINGW_INSTALL_PREFIX="$PWD/build_aarch64/aarch64-w64-mingw32" \
-            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \
-            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \
-            -DENABLE_CCACHE=ON \
-            -DCLANG_PACKAGES_LTO=ON \
+          cmake \\
+            -DTARGET_ARCH=x86_64-w64-mingw32 \\
+            -DCOMPILER_TOOLCHAIN=clang \\
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \\
+            -DMINGW_INSTALL_PREFIX="$PWD/build_x86_64/x86_64-w64-mingw32" \\
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \\
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \\
+            -G Ninja --fresh -B build_x86_64 -S "$PWD"
+          cmake \\
+            -DTARGET_ARCH=aarch64-w64-mingw32 \\
+            -DCOMPILER_TOOLCHAIN=clang \\
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \\
+            -DMINGW_INSTALL_PREFIX="$PWD/build_aarch64/aarch64-w64-mingw32" \\
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \\
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \\
+            -DENABLE_CCACHE=ON \\
+            -DCLANG_PACKAGES_LTO=ON \\
             -G Ninja --fresh -B build_aarch64 -S "$PWD"
           ninja -C build_aarch64 download || true
           ninja -C build_aarch64 \
@@ -74,7 +92,11 @@ jobs:
               git -C "$source" branch --set-upstream-to="$branch" codex-source-capture >/dev/null
             fi
           done
+          ninja -C build_x86_64 update
           ninja -C build_aarch64 update
+          ninja -C build_x86_64 llvm
+          ninja -C build_x86_64 rustup
+          ninja -C build_x86_64 cargo-clean
           ninja -C build_aarch64 llvm-clang
           if ! ninja -C build_aarch64 mpv; then
             find build_aarch64/packages -type f -path '*-stamp/*-configure-*.log' \
@@ -82,6 +104,15 @@ jobs:
             exit 1
           fi
           ninja -C build_aarch64 mpv-packaging
+      - name: Save pinned media toolchain cache
+        if: always()
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            builder/clang_root
+            builder/build_x86_64
+            builder/build_aarch64
+          key: mpv-arm64-toolchain-1f8d2e76255abc48f0456d9be99b4cab9c6566e6-${{ github.run_id }}
       - name: Capture the matching DLL, source trees, build recipe and notices
         shell: bash
         env:
