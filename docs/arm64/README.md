@@ -12,7 +12,7 @@ earlier status lines in them.
 | [STAGE6_ARM64_RELEASES.md](STAGE6_ARM64_RELEASES.md) | Release ledger, version numbering, build procedure and open release gates |
 | [STAGE6_UPDATER.md](STAGE6_UPDATER.md) | How the in-app update check finds fork releases |
 | [STAGE6_UPSTREAM_SYNC.md](STAGE6_UPSTREAM_SYNC.md) | Upstream sync automation and conflict rules |
-| [STAGE6_SURFACE_VALIDATION.md](STAGE6_SURFACE_VALIDATION.md) | Installer validation on a Surface |
+| [STAGE6_SURFACE_VALIDATION.md](STAGE6_SURFACE_VALIDATION.md) | Optional Surface installer/upgrade QA; not a release gate |
 | [FIRST_MSI_CANDIDATE.md](FIRST_MSI_CANDIDATE.md) | First MSI candidate, encrypted delivery and owner approval steps |
 
 ## Stage history
