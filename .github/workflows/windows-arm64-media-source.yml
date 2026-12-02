@@ -79,15 +79,17 @@ jobs:
             llvm-download llvm-compiler-rt-builtin-download llvm-libcxx-download \
             llvm-compiler-rt-download llvm-openmp-download winpthreads-download
           for source in src_packages/*; do
-            test -d "$source/.git" || continue
-            if ! git -C "$source" rev-parse --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+            git -C "$source" rev-parse --git-dir >/dev/null 2>&1 || continue
+            head_ref=$(git -C "$source" symbolic-ref -q HEAD || true)
+            upstream=$(git -C "$source" rev-parse --symbolic-full-name '@{upstream}' 2>/dev/null || true)
+            if [ -z "$head_ref" ] || [ -z "$upstream" ]; then
               git -C "$source" remote set-head origin --auto >/dev/null
-              upstream=$(git -C "$source" symbolic-ref -q refs/remotes/origin/HEAD || true)
-              if [ -z "$upstream" ]; then
+              default_branch=$(git -C "$source" symbolic-ref -q refs/remotes/origin/HEAD || true)
+              if [ -z "$default_branch" ]; then
                 echo "Cannot identify the default branch for $source" >&2
                 exit 1
               fi
-              branch="${upstream#refs/remotes/}"
+              branch="${default_branch#refs/remotes/}"
               git -C "$source" switch --force-create codex-source-capture >/dev/null
               git -C "$source" branch --set-upstream-to="$branch" codex-source-capture >/dev/null
             fi
