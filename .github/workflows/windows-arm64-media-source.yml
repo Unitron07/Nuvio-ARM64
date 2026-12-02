@@ -54,6 +54,19 @@ jobs:
           git config --global user.name github-actions
           git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
           git config --global safe.directory "$PWD"
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("packages/fontconfig.cmake")
+          content = path.read_text(encoding="utf-8")
+          old = "PATCH_COMMAND ${EXEC} git am --3way ${CMAKE_CURRENT_SOURCE_DIR}/fontconfig-*.patch"
+          new = "PATCH_COMMAND ${EXEC} git am --no-3way ${CMAKE_CURRENT_SOURCE_DIR}/fontconfig-*.patch"
+          if content.count(old) != 1:
+              raise SystemExit("Pinned fontconfig patch command changed; refusing an unverified rewrite.")
+          path.write_text(content.replace(old, new), encoding="utf-8")
+          PY
+          if [ -d src_packages/fontconfig/.git ]; then
+            git -C src_packages/fontconfig am --abort || true
+          fi
           cmake \
             -DTARGET_ARCH=x86_64-w64-mingw32 \
             -DCOMPILER_TOOLCHAIN=clang \
