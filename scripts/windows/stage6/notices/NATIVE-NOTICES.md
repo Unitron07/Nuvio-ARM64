@@ -1,4 +1,4 @@
-# Native dependency provenance and unresolved distribution review
+# Native dependency provenance and corresponding-source status
 
 Application: GPLv3; upstream LICENSE and vendor compose-media-player LICENSE are
 retained. JDK runtime legal/ and existing JAR META-INF notices are preserved.
@@ -10,44 +10,49 @@ directories to avoid filename collisions. WebView2 SDK 1.0.4078.44 LICENSE and
 NOTICE are copied from the hash-verified NuGet package; no WebView2 browser
 runtime is silently downloaded or bundled by the MSI.
 
-## ARM64 mpv/FFmpeg review
+## Historical ARM64 mpv/FFmpeg archive
 
-mpv source: https://github.com/mpv-player/mpv/tree/e471496c56f0f49c133bd88b50aed62b845f1909
-FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/9a861e9687d30e657d59521817cad18405995983
-Builder recipe:
-https://github.com/shinchiro/mpv-winbuild-cmake/tree/1f8d2e76255abc48f0456d9be99b4cab9c6566e6
-Archive SHA256: 015f133399b3525021b6d937cf54ace2761d4f70224d5e62f5df24191b28f398.
+The previously used mpv development archive has SHA256
+`015f133399b3525021b6d937cf54ace2761d4f70224d5e62f5df24191b28f398`.
+Its pinned recipe is
+[mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/tree/1f8d2e76255abc48f0456d9be99b4cab9c6566e6).
+The archive identifies mpv
+`e471496c56f0f49c133bd88b50aed62b845f1909` and FFmpeg
+`9a861e9687d30e657d59521817cad18405995983`, but it does not carry the exact
+transitive source trees used by its `ninja update` build. The upstream build log
+artifact is retained for one day. License texts and those two commit IDs alone
+cannot establish the source for the full statically linked DLL. This review found
+no evidence of a license violation; it cannot clear that old binary for public
+redistribution.
 
-The pinned builder recipe's ARM64 workflow includes an aarch64 build, runs
-`ninja update` before compiling, and its FFmpeg recipe uses static pkg-config
-linking with `--enable-gpl` and `--enable-version3`. It enables a broad codec and
-library set, including x264, x265, libvpx, dav1d, aom, SVT-AV1, libass, OpenSSL,
-libjxl, libplacebo, and others. The workflow uploads build/configure logs as an
-artifact with one-day retention. The published dev archive contains the binaries
-and development headers; it does not contain the resolved source commits, full
-build logs, source trees, or complete corresponding-source bundle for every linked
-dependency.
+## Downstream corresponding-source build
 
-Therefore the mpv/FFmpeg license texts and the pinned builder recipe are not enough
-to identify the exact source and licenses for all code in this ARM64 DLL. The
-upstream build updates dependency repositories without a checked-in lockfile;
-the archive's mpv and FFmpeg commit identifiers do not establish every transitive
-dependency revision. This review found no evidence that the archive itself
-provides complete corresponding source. It does not establish a license violation,
-but it cannot clear redistribution.
+`.github/workflows/windows-arm64-media-source.yml` now builds the ARM64 media
+runtime from the pinned builder recipe rather than downloading that old binary for
+candidate builds. It records every resolved source repository and revision, retains
+the builder recipe and patches, captures the resolved and extracted package source
+trees plus build configuration/logs, and creates a checksummed
+`CORRESPONDING-SOURCE.tar.zst` tied to the produced `libmpv-2.dll` hash.
 
-**Required to close this gate:** build the ARM64 media DLL from a downstream
-manifest that pins every direct and transitive source revision; preserve the exact
-configure/build arguments, patches, and notices; generate and review a dependency
-inventory; and publish a source bundle corresponding to those exact binaries.
-Until that is complete, keep
-`nativeLicenseAndCorrespondingSourceClosure=false` and
-`publicDistributionCleared=false`. Do not reuse this prebuilt DLL for public
-distribution while claiming source closure.
+The candidate workflow consumes the matching source-build artifact. The Windows
+runtime step verifies the DLL, archive, mpv and FFmpeg revisions against the
+build manifest. `Build-Installer.ps1` rejects a candidate without the matching
+source archive and includes that archive and source provenance in the internal
+candidate bundle. Development-only image checks may still use the historical
+prebuilt archive; those bytes are not eligible for public distribution.
+
+The new workflow is a build path, not yet evidence that a particular release
+binary has passed source closure. Before setting
+`nativeLicenseAndCorrespondingSourceClosure=true`, inspect a completed source
+build artifact, confirm the source archive hash matches the DLL manifest, confirm
+the resolved dependency inventory is complete, and ensure the unencrypted
+corresponding-source archive will be distributed alongside the exact public
+binary. Keep `publicDistributionCleared=false` until the matching source asset is
+actually included with the release.
 
 Build-only tools: WiX 4.0.6 package (MS-RL), source commit
 73c897383236ddbbbc6ba257634013c1269ceec2; age 1.3.2 (BSD-3-Clause),
 https://github.com/FiloSottile/age/tree/v1.3.2. Their archive hashes are recorded in
 BUILD-PROVENANCE.json. Their executables/private keys are not installed into the
 application payload. Source/build provenance and inventory are evidence, not an
-assertion that every public-release obligation has been closed.
+assertion that the public release gates have been cleared.
