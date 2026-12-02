@@ -78,16 +78,6 @@ jobs:
             mingw-w64-crt-download gendef-download widl-download rustup-download \
             llvm-download llvm-compiler-rt-builtin-download llvm-libcxx-download \
             llvm-compiler-rt-download llvm-openmp-download winpthreads-download
-          for source in src_packages/*; do
-            test -e "$source/.git" || continue
-            head_ref=$(git -C "$source" symbolic-ref -q --short HEAD || true)
-            if [ -z "$head_ref" ]; then
-              head_ref=codex-source-capture
-              git -C "$source" switch --force-create "$head_ref" >/dev/null
-            fi
-            git -C "$source" branch --set-upstream-to="$head_ref" "$head_ref" >/dev/null
-          done
-          ninja -C build_aarch64 update
           ninja -C build_x86_64 llvm
           ninja -C build_x86_64 rustup
           ninja -C build_x86_64 cargo-clean
