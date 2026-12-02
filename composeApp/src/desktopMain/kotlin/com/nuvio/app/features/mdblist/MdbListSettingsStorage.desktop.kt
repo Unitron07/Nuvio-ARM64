@@ -24,7 +24,6 @@ internal actual object MdbListSettingsStorage {
     private const val showOnHeroKey = "mdblist_show_on_hero"
     private val syncKeys = listOf(
         enabledKey,
-        apiKey,
         useImdbKey,
         useTmdbKey,
         useTomatoesKey,
@@ -39,8 +38,8 @@ internal actual object MdbListSettingsStorage {
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
     actual fun saveEnabled(enabled: Boolean) = saveBoolean(enabledKey, enabled)
-    actual fun loadApiKey(): String? = loadString(apiKey)
-    actual fun saveApiKey(apiKey: String) = saveString(this.apiKey, apiKey)
+    actual fun loadApiKey(): String? = store.getSecretString(ProfileScopedKey.of(apiKey))
+    actual fun saveApiKey(apiKey: String) = store.putSecretString(ProfileScopedKey.of(this.apiKey), apiKey)
     actual fun loadUseImdb(): Boolean? = loadBoolean(useImdbKey)
     actual fun saveUseImdb(enabled: Boolean) = saveBoolean(useImdbKey, enabled)
     actual fun loadUseTmdb(): Boolean? = loadBoolean(useTmdbKey)
@@ -67,7 +66,6 @@ internal actual object MdbListSettingsStorage {
 
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
-        loadApiKey()?.let { put(apiKey, encodeSyncString(it)) }
         loadUseImdb()?.let { put(useImdbKey, encodeSyncBoolean(it)) }
         loadUseTmdb()?.let { put(useTmdbKey, encodeSyncBoolean(it)) }
         loadUseTomatoes()?.let { put(useTomatoesKey, encodeSyncBoolean(it)) }
@@ -82,7 +80,6 @@ internal actual object MdbListSettingsStorage {
     actual fun replaceFromSyncPayload(payload: JsonObject) {
         store.removeAll(syncKeys.map(ProfileScopedKey::of))
         payload.decodeSyncBoolean(enabledKey)?.let(::saveEnabled)
-        payload.decodeSyncString(apiKey)?.let(::saveApiKey)
         payload.decodeSyncBoolean(useImdbKey)?.let(::saveUseImdb)
         payload.decodeSyncBoolean(useTmdbKey)?.let(::saveUseTmdb)
         payload.decodeSyncBoolean(useTomatoesKey)?.let(::saveUseTomatoes)

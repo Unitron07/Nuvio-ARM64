@@ -45,14 +45,19 @@ GitHub source archives; the inspected top-level tree contains LICENSE but no
 complete bundled-native corresponding-source archive was established. Our ARM64
 mpv/FFmpeg binary uses a separate source/builder chain; upstream x64 practices do
 not clear it. Known license texts/notices are installed under app/licenses;
-full static dependency/source closure remains open in NATIVE-NOTICES.md. No
-publicDistributionCleared/security/signing/automaticInstall policy flag is enabled.
+full static dependency/source closure remains open in NATIVE-NOTICES.md. The owner
+chose unsigned distribution; the decision is recorded. Public distribution and
+automatic installation remain disabled.
 
-Upstream's Supabase SDK default session persistence and DesktopStorage properties
-remain compatible. Files/Windows Preferences are not an encrypted credential
-vault; anonymous-user storage is not a password store, while sessions/debrid and
-other provider tokens need separate at-rest review. This task makes no unrelated
-authentication rewrite or profile migration. The existing fork informational
+On Windows ARM64, credential values in desktop preferences and Supabase
+sessions/PKCE verifiers are protected with current-user DPAPI. Ordinary preference
+files keep their existing format. Existing plaintext values and SDK sessions
+migrate on read; failed decryption leaves protected data untouched. Debrid, TMDB,
+MDBList and IntroDB API keys, Simkl access tokens, pending provider authorization
+data and saved server credentials use the protected path. Settings sync omits
+those API keys and rewrites legacy profile blobs containing them on the next
+successful pull. DPAPI data does not roam to another Windows user or machine. The owner chose unsigned
+distribution; Windows trust warnings or policy blocks are possible. The existing fork informational
 updater is safer than inherited unchecked download/installer execution and stays
 disabled for automatic installation. Separate Windows-user isolation is mandatory.
 
@@ -109,7 +114,7 @@ basis; ledger merge and owner environment approval are the remaining build gates
 Exact decrypt/install/uninstall/rollback and second-candidate instructions are in
 [scripts/windows/stage6/FIRST_MSI_SURFACE_TEST.md](../../scripts/windows/stage6/FIRST_MSI_SURFACE_TEST.md).
 Preserve the local private key separately; never put it in the GitHub PR or test
-results. Public legal, credential-security and publisher-trust gates remain open.
+results. The native source-closure and public-distribution gates remain open; credential storage and the unsigned-trust decision are recorded.
 Physical install/upgrade QA is optional; no hardware validation is claimed unless
 it is separately performed and recorded.
 

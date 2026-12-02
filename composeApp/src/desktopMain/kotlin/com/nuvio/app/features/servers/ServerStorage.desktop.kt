@@ -6,7 +6,7 @@ internal actual object ServerStorage {
     private val store = DesktopStorage.store("server_credentials")
     private const val indexKey = "__keys"
 
-    actual fun read(key: String): String? = store.getString(key)
+    actual fun read(key: String): String? = store.getSecretString(key)
 
     actual fun write(key: String, value: String?) {
         val keys = store.getStringSet(indexKey).orEmpty()
@@ -14,7 +14,7 @@ internal actual object ServerStorage {
             store.remove(key)
             store.putStringSet(indexKey, keys - key)
         } else {
-            store.putString(key, value)
+            store.putSecretString(key, value)
             store.putStringSet(indexKey, keys + key)
         }
     }

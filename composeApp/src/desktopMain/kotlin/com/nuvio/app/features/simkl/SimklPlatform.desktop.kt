@@ -33,17 +33,17 @@ internal actual object SimklAuthStorage {
     }
 
     actual fun loadAccessToken(): String? =
-        store.getString(ProfileScopedKey.of(accessTokenKey))
+        store.getSecretString(ProfileScopedKey.of(accessTokenKey))
 
     actual fun saveAccessToken(value: String?) {
-        store.putString(ProfileScopedKey.of(accessTokenKey), value)
+        store.putSecretString(ProfileScopedKey.of(accessTokenKey), value)
     }
 
     actual fun loadCodeVerifier(): String? =
-        store.getString(ProfileScopedKey.of(codeVerifierKey))
+        store.getSecretString(ProfileScopedKey.of(codeVerifierKey))
 
     actual fun saveCodeVerifier(value: String?) {
-        store.putString(ProfileScopedKey.of(codeVerifierKey), value)
+        store.putSecretString(ProfileScopedKey.of(codeVerifierKey), value)
     }
 
     actual fun removeProfile(profileId: Int) {

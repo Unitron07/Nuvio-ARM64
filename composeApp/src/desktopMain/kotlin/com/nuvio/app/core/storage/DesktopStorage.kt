@@ -1,12 +1,16 @@
 package com.nuvio.app.core.storage
 
+import com.sun.jna.platform.win32.Crypt32Util
+import com.sun.jna.platform.win32.WinCrypt
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.StandardCopyOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.Base64
 import java.util.Comparator
 import java.util.Locale
 import java.util.Properties
@@ -15,6 +19,8 @@ import kotlin.io.path.exists
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
     private val stores = mutableMapOf<String, Store>()
+    private val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
+    private const val protectedSecretPrefix = "NUVIO-DPAPI-SECRET-1:"
 
     val rootDir: Path by lazy {
         resolveAppDataDir().also { Files.createDirectories(it) }
@@ -26,6 +32,34 @@ internal object DesktopStorage {
 
     fun store(name: String): Store = synchronized(stores) {
         stores.getOrPut(name) { Store(rootDir.resolve("$name.properties")) }
+    }
+
+    private fun protectSecret(value: String): String {
+        val plaintext = value.toByteArray(StandardCharsets.UTF_8)
+        val protected = try {
+            Crypt32Util.cryptProtectData(plaintext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
+        } finally {
+            plaintext.fill(0)
+        }
+        return protectedSecretPrefix + Base64.getEncoder().encodeToString(protected).also { protected.fill(0) }
+    }
+
+    private fun unprotectSecret(value: String): String {
+        val ciphertext = try {
+            Base64.getDecoder().decode(value.removePrefix(protectedSecretPrefix))
+        } catch (failure: IllegalArgumentException) {
+            throw IllegalStateException("A protected Nuvio credential is malformed.", failure)
+        }
+        val plaintext = try {
+            Crypt32Util.cryptUnprotectData(ciphertext, WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
+        } finally {
+            ciphertext.fill(0)
+        }
+        return try {
+            String(plaintext, StandardCharsets.UTF_8)
+        } finally {
+            plaintext.fill(0)
+        }
     }
 
     fun wipe() {
@@ -89,6 +123,29 @@ internal object DesktopStorage {
         fun getString(key: String): String? = synchronized(lock) {
             ensureLoaded()
             properties.getProperty(key)
+        }
+
+        fun getSecretString(key: String): String? = synchronized(lock) {
+            ensureLoaded()
+            val stored = properties.getProperty(key) ?: return@synchronized null
+            if (stored.startsWith(DesktopStorage.protectedSecretPrefix)) {
+                check(DesktopStorage.isWindows) { "This Nuvio credential is protected for its original Windows user." }
+                DesktopStorage.unprotectSecret(stored)
+            } else if (!DesktopStorage.isWindows) {
+                stored
+            } else {
+                properties.setProperty(key, DesktopStorage.protectSecret(stored))
+                persist()
+                stored
+            }
+        }
+
+        fun putSecretString(key: String, value: String?) {
+            if (value == null) {
+                remove(key)
+            } else {
+                putString(key, if (DesktopStorage.isWindows) DesktopStorage.protectSecret(value) else value)
+            }
         }
 
         fun putString(key: String, value: String?) = synchronized(lock) {

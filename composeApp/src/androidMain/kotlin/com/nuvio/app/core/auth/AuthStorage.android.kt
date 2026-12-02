@@ -2,6 +2,8 @@ package com.nuvio.app.core.auth
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.jan.supabase.auth.SessionManager
+import io.github.jan.supabase.auth.CodeVerifierCache
 
 actual object AuthStorage {
     private const val PREFS_NAME = "nuvio_auth"
@@ -30,4 +32,8 @@ actual object AuthStorage {
     actual fun saveFlag(key: String, value: Boolean) {
         preferences?.edit()?.putBoolean(key, value)?.apply()
     }
+
+    actual fun createSessionManager(): SessionManager? = null
+
+    actual fun createCodeVerifierCache(): CodeVerifierCache? = null
 }

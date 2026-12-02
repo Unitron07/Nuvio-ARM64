@@ -109,7 +109,7 @@ These are deferred Stage 4 work, not Stage 3 core merge blockers.
 
 The owner ZIP collector whitelists generated session/result/fixture summaries and
 excludes profile/private trees and raw logs. Existing privacy regression remains
-required. Desktop credential-at-rest limitations remain a separate security task.
+required. On Windows ARM64, credential values in desktop preferences and Supabase sessions/PKCE verifiers are protected with current-user DPAPI; ordinary preferences keep their existing format. Legacy plaintext values and SDK sessions migrate on read; DPAPI failure stops loading without replacing protected data. Debrid, TMDB, MDBList and IntroDB keys, Simkl access tokens, pending provider authorization data and saved server credentials use the protected path. Settings sync omits the API keys and replaces legacy profile blobs containing them on the next successful pull. These protected values are tied to the same Windows user and machine.
 
 All five workflows passed at f7095b11 (including ARM64/x64 integration and QuickJS,
 ARM64 image and architecture). Final-head status is recorded in PR #4. No real

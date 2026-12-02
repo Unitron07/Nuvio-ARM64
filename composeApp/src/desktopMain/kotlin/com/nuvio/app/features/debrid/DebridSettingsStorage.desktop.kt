@@ -37,8 +37,8 @@ internal actual object DebridSettingsStorage {
     actual fun saveCloudLibraryEnabled(enabled: Boolean) = saveBoolean(cloudLibraryEnabledKey, enabled)
     actual fun loadPreferredResolverProviderId(): String? = loadString(preferredResolverProviderIdKey)
     actual fun savePreferredResolverProviderId(providerId: String) = saveString(preferredResolverProviderIdKey, providerId)
-    actual fun loadProviderApiKey(providerId: String): String? = loadString(providerApiKeyKey(providerId))
-    actual fun saveProviderApiKey(providerId: String, apiKey: String) = saveString(providerApiKeyKey(providerId), apiKey)
+    actual fun loadProviderApiKey(providerId: String): String? = store.getSecretString(ProfileScopedKey.of(providerApiKeyKey(providerId)))
+    actual fun saveProviderApiKey(providerId: String, apiKey: String) = store.putSecretString(ProfileScopedKey.of(providerApiKeyKey(providerId)), apiKey)
     actual fun loadTorboxApiKey(): String? = loadProviderApiKey(DebridProviders.TORBOX_ID)
     actual fun saveTorboxApiKey(apiKey: String) = saveProviderApiKey(DebridProviders.TORBOX_ID, apiKey)
     actual fun loadRealDebridApiKey(): String? = loadProviderApiKey(DebridProviders.REAL_DEBRID_ID)
@@ -64,10 +64,10 @@ internal actual object DebridSettingsStorage {
     actual fun loadStreamDescriptionTemplate(): String? = loadString(streamDescriptionTemplateKey)
     actual fun saveStreamDescriptionTemplate(template: String) = saveString(streamDescriptionTemplateKey, template)
     actual fun loadPendingDeviceAuthorization(providerId: String): String? =
-        loadString(pendingDeviceAuthorizationKey(providerId))
+        store.getSecretString(ProfileScopedKey.of(pendingDeviceAuthorizationKey(providerId)))
 
     actual fun savePendingDeviceAuthorization(providerId: String, payload: String) =
-        saveString(pendingDeviceAuthorizationKey(providerId), payload)
+        store.putSecretString(ProfileScopedKey.of(pendingDeviceAuthorizationKey(providerId)), payload)
 
     actual fun clearPendingDeviceAuthorization(providerId: String) =
         store.remove(ProfileScopedKey.of(pendingDeviceAuthorizationKey(providerId)))
@@ -83,9 +83,6 @@ internal actual object DebridSettingsStorage {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
         loadCloudLibraryEnabled()?.let { put(cloudLibraryEnabledKey, encodeSyncBoolean(it)) }
         loadPreferredResolverProviderId()?.let { put(preferredResolverProviderIdKey, encodeSyncString(it)) }
-        DebridProviders.all().forEach { provider ->
-            loadProviderApiKey(provider.id)?.let { put(providerApiKeyKey(provider.id), encodeSyncString(it)) }
-        }
         loadInstantPlaybackPreparationLimit()?.let { put(instantPlaybackPreparationLimitKey, encodeSyncInt(it)) }
         loadStreamMaxResults()?.let { put(streamMaxResultsKey, encodeSyncInt(it)) }
         loadStreamSortMode()?.let { put(streamSortModeKey, encodeSyncString(it)) }
@@ -103,9 +100,6 @@ internal actual object DebridSettingsStorage {
         payload.decodeSyncBoolean(enabledKey)?.let(::saveEnabled)
         payload.decodeSyncBoolean(cloudLibraryEnabledKey)?.let(::saveCloudLibraryEnabled)
         payload.decodeSyncString(preferredResolverProviderIdKey)?.let(::savePreferredResolverProviderId)
-        DebridProviders.all().forEach { provider ->
-            payload.decodeSyncString(providerApiKeyKey(provider.id))?.let { saveProviderApiKey(provider.id, it) }
-        }
         payload.decodeSyncInt(instantPlaybackPreparationLimitKey)?.let(::saveInstantPlaybackPreparationLimit)
         payload.decodeSyncInt(streamMaxResultsKey)?.let(::saveStreamMaxResults)
         payload.decodeSyncString(streamSortModeKey)?.let(::saveStreamSortMode)
@@ -133,7 +127,7 @@ internal actual object DebridSettingsStorage {
             streamPreferencesKey,
             streamNameTemplateKey,
             streamDescriptionTemplateKey,
-        ) + DebridProviders.all().map { providerApiKeyKey(it.id) }
+        )
 
     private fun providerApiKeyKey(providerId: String): String {
         val normalized = DebridProviders.byId(providerId)?.id

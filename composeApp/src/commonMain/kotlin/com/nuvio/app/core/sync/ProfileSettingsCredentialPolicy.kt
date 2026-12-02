@@ -21,6 +21,9 @@ private val profileCredentialKeys = mapOf(
     PROFILE_MDBLIST_SETTINGS_FEATURE to setOf("mdblist_api_key"),
 )
 
+internal fun hasProfileCredentials(feature: String, payload: JsonObject): Boolean =
+    profileCredentialKeys[feature].orEmpty().any(payload::containsKey)
+
 internal fun withoutProfileCredentials(feature: String, payload: JsonObject): JsonObject {
     val keys = profileCredentialKeys[feature].orEmpty()
     if (keys.isEmpty() || payload.keys.none(keys::contains)) return payload

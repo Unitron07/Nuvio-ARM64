@@ -44,8 +44,8 @@ internal actual object TmdbSettingsStorage {
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
     actual fun saveEnabled(enabled: Boolean) = saveBoolean(enabledKey, enabled)
-    actual fun loadApiKey(): String? = loadString(apiKeyKey)
-    actual fun saveApiKey(apiKey: String) = saveString(apiKeyKey, apiKey)
+    actual fun loadApiKey(): String? = store.getSecretString(ProfileScopedKey.of(apiKeyKey))
+    actual fun saveApiKey(apiKey: String) = store.putSecretString(ProfileScopedKey.of(apiKeyKey), apiKey)
     actual fun loadLanguage(): String? = loadString(languageKey)
     actual fun saveLanguage(language: String) = saveString(languageKey, language)
     actual fun loadUseTrailers(): Boolean? = loadBoolean(useTrailersKey)

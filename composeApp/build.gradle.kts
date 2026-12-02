@@ -1366,6 +1366,7 @@ kotlin {
                 implementation(libs.ksoup)
                 implementation(libs.sentry.jvm)
                 implementation(libs.jna)
+                implementation(libs.jna.platform)
                 implementation(files("libs/nuvio-engine-jvm-0.1.7.jar"))
                 implementation(
                     files(downloadDesktopAudioSyncRuntime.map { task -> task.flatMap { it.outputFile } })

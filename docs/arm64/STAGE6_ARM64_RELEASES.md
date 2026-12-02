@@ -110,14 +110,12 @@ there is NO silent profile migration. The fork and official app may share data:
 installer identity separation does not establish safe simultaneous production
 profile use. Use a separate Windows test user for all installation tests.
 
-No Windows signing configuration was found or added. Packages are unsigned;
-checksums do not establish publisher identity or SmartScreen trust. jpackage
+The owner chose unsigned public distribution. Packages remain unsigned; checksums do not establish publisher identity or SmartScreen trust. Windows may warn or block the installer. jpackage
 Windows prerequisites are documented by [Oracle](https://docs.oracle.com/en/java/javase/21/jpackage/packaging-overview.html).
 
-## Public release blockers (all open)
+## Public release gate status
 
-`.github/arm64-release-policy.json` records unresolved gates; it does not assert
-clearance or provide an automatic publish path. Inherited desktop/mobile release
+`.github/arm64-release-policy.json` records the source-closure blocker and the decisions already made. Public distribution remains disabled until the exact native source closure is proven. Inherited desktop/mobile release
 workflows are restricted to the official upstream repository to avoid a fork
 publish bypass.
 
@@ -129,14 +127,22 @@ publish bypass.
   unresolved. Existing build provenance/hashes and runtime closure are not legal
   clearance. Include QuickJS, Vulkan, WebView2, JDK, Skiko and all other shipped
   dependencies in the final review. Retain original upstream and vendor licenses.
-- Desktop file-backed properties / SDK Windows Preferences storage require an
-  explicit credential-at-rest security decision and remediation tracking.
-  Stage 6 does not rewrite authentication or claim encrypted storage.
+- Windows ARM64 credential values in desktop preferences are protected with
+  current-user DPAPI encryption; ordinary preferences keep their existing format.
+  Legacy plaintext values, Supabase sessions and PKCE verifiers migrate on first
+  read. Debrid, TMDB, MDBList and IntroDB API keys, Simkl access tokens, pending
+  provider authorization data and saved server credentials use the protected path.
+  Settings sync omits those API keys; a successful pull also replaces legacy cloud
+  profile blobs that still contain them. DPAPI data is bound to the same Windows
+  user and machine; transfer/recovery is not supported. This closes the
+  credential-storage decision for the ARM64 Windows release.
 - Physical Surface installer, upgrade, uninstall, rollback and profile-preservation
   testing is optional owner QA, not a gate for this or future ARM64 releases. Do
   not claim these behaviors were validated unless the optional tests were run.
-- Signing/publisher and SmartScreen decision is unresolved. No signed/trusted
-  claim is made. Any unsigned distribution needs a separate explicit owner decision.
+- The owner explicitly chose unsigned public distribution. The decision is recorded;
+  no publisher identity or signature claim is made. Releases must identify the MSI as
+  unsigned and publish checksums. Windows may show SmartScreen/Smart App Control
+  warnings or block the installer under device policy.
 - No integrity-verified automatic installation path has been implemented.
 
 Public artifacts must exclude profiles, credentials, provider URLs, raw logs and
@@ -152,6 +158,5 @@ and MSI sequence 1. [FIRST_MSI_CANDIDATE.md](FIRST_MSI_CANDIDATE.md) supersedes 
 original empty-ledger/pre-construction status above and documents the jpackage
 MSI architecture defect, WiX4 container, owner-only encryption and exact approval
 steps. Candidate-mode uploads are encrypted; an environment approval alone does
-not make public-repository artifacts private. Legal, credential-security and
-publisher-trust gates remain unchanged. Physical installer/upgrade QA is not a
+not make public-repository artifacts private. The native source-closure gate remains open. Credential storage is protected and the explicit unsigned-trust decision is recorded. Physical installer/upgrade QA is not a
 release gate for any candidate or future release.

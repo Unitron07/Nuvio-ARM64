@@ -1,6 +1,8 @@
 package com.nuvio.app.core.auth
 
 import platform.Foundation.NSUserDefaults
+import io.github.jan.supabase.auth.SessionManager
+import io.github.jan.supabase.auth.CodeVerifierCache
 
 actual object AuthStorage {
     private const val KEY_ANONYMOUS_USER_ID = "anonymous_user_id"
@@ -22,4 +24,8 @@ actual object AuthStorage {
     actual fun saveFlag(key: String, value: Boolean) {
         NSUserDefaults.standardUserDefaults.setBool(value, forKey = key)
     }
+
+    actual fun createSessionManager(): SessionManager? = null
+
+    actual fun createCodeVerifierCache(): CodeVerifierCache? = null
 }
