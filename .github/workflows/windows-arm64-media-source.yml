@@ -23,7 +23,7 @@ jobs:
       - name: Check out application source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.source_ref || github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Check out pinned mpv builder
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
