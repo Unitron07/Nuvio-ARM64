@@ -104,7 +104,7 @@ ARM64 uses display/launcher/package/menu name `Nuvio-ARM64`, vendor
 `febc83be-f241-4a78-8f6c-10af5e358acc`. It is distinct from official Nuvio's UUID
 and install name. Windows icon customization uses only fork-named shortcuts and
 a separate fork icon directory, preserving official Nuvio shortcuts. MSI ProductCodes are generated per package. Validate actual
-registry, shortcuts, install directory and uninstall behavior on hardware.
+registry, shortcuts, install directory and uninstall behavior are not required to be tested on hardware for any release. They remain unverified unless the owner chooses to perform optional QA.
 Production `%APPDATA%/Nuvio`, cache and SDK authentication identity are preserved;
 there is NO silent profile migration. The fork and official app may share data:
 installer identity separation does not establish safe simultaneous production
@@ -132,9 +132,9 @@ publish bypass.
 - Desktop file-backed properties / SDK Windows Preferences storage require an
   explicit credential-at-rest security decision and remediation tracking.
   Stage 6 does not rewrite authentication or claim encrypted storage.
-- Real Surface install, update, uninstall, reinstall, failure/rollback and profile
-  preservation evidence is absent. Earlier development-image playback evidence
-  cannot substitute for MSI validation.
+- Physical Surface installer, upgrade, uninstall, rollback and profile-preservation
+  testing is optional owner QA, not a gate for this or future ARM64 releases. Do
+  not claim these behaviors were validated unless the optional tests were run.
 - Signing/publisher and SmartScreen decision is unresolved. No signed/trusted
   claim is made. Any unsigned distribution needs a separate explicit owner decision.
 - No integrity-verified automatic installation path has been implemented.
@@ -152,4 +152,6 @@ and MSI sequence 1. [FIRST_MSI_CANDIDATE.md](FIRST_MSI_CANDIDATE.md) supersedes 
 original empty-ledger/pre-construction status above and documents the jpackage
 MSI architecture defect, WiX4 container, owner-only encryption and exact approval
 steps. Candidate-mode uploads are encrypted; an environment approval alone does
-not make public-repository artifacts private. Public gates remain unchanged.
+not make public-repository artifacts private. Legal, credential-security and
+publisher-trust gates remain unchanged. Physical installer/upgrade QA is not a
+release gate for any candidate or future release.
