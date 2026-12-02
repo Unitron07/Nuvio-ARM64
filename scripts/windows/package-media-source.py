@@ -177,6 +177,17 @@ def main() -> None:
     (bundle / "SOURCE-MANIFEST.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
+    media_notices = output / "notices" / "media"
+    media_notices.mkdir(parents=True, exist_ok=True)
+    for entry in licenses:
+        source = bundle / entry["path"]
+        target = media_notices / entry["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    (media_notices / "LICENSE-INDEX.json").write_text(
+        json.dumps(licenses, indent=2) + "\\n", encoding="utf-8"
+    )
+
     (bundle / "BUILD-INSTRUCTIONS.md").write_text(
         "# Corresponding source for the ARM64 libmpv build\n\n"
         "This bundle accompanies the exact libmpv-2.dll whose SHA-256 is recorded "
