@@ -129,14 +129,20 @@ publish bypass.
   unresolved. Existing build provenance/hashes and runtime closure are not legal
   clearance. Include QuickJS, Vulkan, WebView2, JDK, Skiko and all other shipped
   dependencies in the final review. Retain original upstream and vendor licenses.
-- Desktop file-backed properties / SDK Windows Preferences storage require an
-  explicit credential-at-rest security decision and remediation tracking.
-  Stage 6 does not rewrite authentication or claim encrypted storage.
+- Windows ARM64 desktop settings are protected with current-user DPAPI encryption.
+  Legacy plaintext settings and Supabase sessions/PKCE verifiers migrate when read;
+  failed DPAPI decryption fails closed and leaves the protected file intact. Debrid
+  and MDBList API keys stay local and are no longer included in settings-sync
+  payloads. DPAPI data is bound to the same Windows user and machine; profile
+  transfer/recovery is not supported. This closes the credential-storage decision
+  for the ARM64 Windows release.
 - Physical Surface installer, upgrade, uninstall, rollback and profile-preservation
   testing is optional owner QA, not a gate for this or future ARM64 releases. Do
   not claim these behaviors were validated unless the optional tests were run.
-- Signing/publisher and SmartScreen decision is unresolved. No signed/trusted
-  claim is made. Any unsigned distribution needs a separate explicit owner decision.
+- The owner explicitly chose unsigned public distribution. The decision is recorded;
+  no publisher identity or signature claim is made. Releases must identify the MSI as
+  unsigned and publish checksums. Windows may show SmartScreen/Smart App Control
+  warnings or block the installer under device policy.
 - No integrity-verified automatic installation path has been implemented.
 
 Public artifacts must exclude profiles, credentials, provider URLs, raw logs and
@@ -152,6 +158,5 @@ and MSI sequence 1. [FIRST_MSI_CANDIDATE.md](FIRST_MSI_CANDIDATE.md) supersedes 
 original empty-ledger/pre-construction status above and documents the jpackage
 MSI architecture defect, WiX4 container, owner-only encryption and exact approval
 steps. Candidate-mode uploads are encrypted; an environment approval alone does
-not make public-repository artifacts private. Legal, credential-security and
-publisher-trust gates remain unchanged. Physical installer/upgrade QA is not a
+not make public-repository artifacts private. The native source-closure gate remains open. Credential storage is protected and the explicit unsigned-trust decision is recorded. Physical installer/upgrade QA is not a
 release gate for any candidate or future release.
