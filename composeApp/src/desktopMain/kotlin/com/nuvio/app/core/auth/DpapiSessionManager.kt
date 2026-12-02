@@ -45,11 +45,11 @@ internal class DpapiCodeVerifierCache : CodeVerifierCache {
     private val legacy = SettingsCodeVerifierCache()
 
     override suspend fun saveCodeVerifier(codeVerifier: String) {
-        store.putString(CODE_VERIFIER_KEY, codeVerifier)
+        store.putSecretString(CODE_VERIFIER_KEY, codeVerifier)
     }
 
     override suspend fun loadCodeVerifier(): String? {
-        store.getString(CODE_VERIFIER_KEY)?.let { return it }
+        store.getSecretString(CODE_VERIFIER_KEY)?.let { return it }
         val previous = legacy.loadCodeVerifier() ?: return null
         saveCodeVerifier(previous)
         legacy.deleteCodeVerifier()
