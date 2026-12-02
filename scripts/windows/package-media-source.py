@@ -185,7 +185,7 @@ def main() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     (media_notices / "LICENSE-INDEX.json").write_text(
-        json.dumps(licenses, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(licenses, indent=2) + "\n", encoding="utf-8"
     )
 
     (bundle / "BUILD-INSTRUCTIONS.md").write_text(
