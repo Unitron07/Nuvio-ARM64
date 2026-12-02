@@ -113,6 +113,7 @@ object SupabaseProvider {
             }
             install(Auth) {
                 sessionManager = com.nuvio.app.core.auth.AuthStorage.createSessionManager()
+                codeVerifierCache = com.nuvio.app.core.auth.AuthStorage.createCodeVerifierCache()
             }
             install(Postgrest)
             install(Functions)
