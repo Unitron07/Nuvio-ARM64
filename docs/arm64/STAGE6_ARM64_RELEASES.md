@@ -127,13 +127,15 @@ publish bypass.
   unresolved. Existing build provenance/hashes and runtime closure are not legal
   clearance. Include QuickJS, Vulkan, WebView2, JDK, Skiko and all other shipped
   dependencies in the final review. Retain original upstream and vendor licenses.
-- Windows ARM64 credential values in desktop preferences are protected with current-user DPAPI encryption; ordinary preferences keep their existing format.
-  Legacy plaintext settings and Supabase sessions/PKCE verifiers migrate when read;
-  failed DPAPI decryption fails closed and leaves the protected file intact. Debrid
-  and MDBList API keys stay local and are no longer included in settings-sync
-  payloads. DPAPI data is bound to the same Windows user and machine; profile
-  transfer/recovery is not supported. This closes the credential-storage decision
-  for the ARM64 Windows release.
+- Windows ARM64 credential values in desktop preferences are protected with
+  current-user DPAPI encryption; ordinary preferences keep their existing format.
+  Legacy plaintext values, Supabase sessions and PKCE verifiers migrate on first
+  read. Debrid, TMDB, MDBList and IntroDB API keys, Simkl access tokens, pending
+  provider authorization data and saved server credentials use the protected path.
+  Settings sync omits those API keys; a successful pull also replaces legacy cloud
+  profile blobs that still contain them. DPAPI data is bound to the same Windows
+  user and machine; transfer/recovery is not supported. This closes the
+  credential-storage decision for the ARM64 Windows release.
 - Physical Surface installer, upgrade, uninstall, rollback and profile-preservation
   testing is optional owner QA, not a gate for this or future ARM64 releases. Do
   not claim these behaviors were validated unless the optional tests were run.
