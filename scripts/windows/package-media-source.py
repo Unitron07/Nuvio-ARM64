@@ -157,8 +157,10 @@ def main() -> None:
             "configureArguments": args.configure_arguments,
             "buildCommands": [
                 "ninja -C build_aarch64 download || true",
-                "attach tracking branches to detached source-cache checkouts before update",
+                "download the pinned-recipe toolchain sources",
+                "attach tracking branches to detached source-cache checkouts",
                 "ninja -C build_aarch64 update",
+                "ninja -C build_aarch64 llvm-clang",
                 "ninja -C build_aarch64 mpv",
                 "ninja -C build_aarch64 mpv-packaging",
             ],
