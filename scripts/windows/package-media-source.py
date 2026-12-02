@@ -236,6 +236,11 @@ def main() -> None:
         "path": "runtime/libmpv-2.dll",
         "sha256": sha256(dll_out),
     }
+    result["licenseNotices"] = {
+        "path": "notices/media/LICENSE-INDEX.json",
+        "sha256": sha256(media_notices / "LICENSE-INDEX.json"),
+        "fileCount": len(licenses),
+    }
     (output / "provenance.json").write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8"
     )
