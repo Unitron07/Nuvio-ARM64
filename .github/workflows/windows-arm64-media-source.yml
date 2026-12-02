@@ -78,7 +78,11 @@ jobs:
             mingw-w64-crt-download gendef-download widl-download rustup-download \
             llvm-download llvm-compiler-rt-builtin-download llvm-libcxx-download \
             llvm-compiler-rt-download llvm-openmp-download winpthreads-download
-          ninja -C build_x86_64 llvm
+          if ! ninja -C build_x86_64 llvm; then
+            find build_x86_64/toolchain/llvm-prefix/src -type f -iname '*build*.log' \
+              -print -exec tail -n 120 {} \;
+            exit 1
+          fi
           ninja -C build_x86_64 rustup
           ninja -C build_x86_64 cargo-clean
           if ! ninja -C build_aarch64 llvm-clang; then
