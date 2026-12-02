@@ -145,6 +145,11 @@ object ProfileSettingsSync {
                         return@withLock false
                     }
                     val remoteSignature = buildSignature(remoteBlob)
+                    val remoteContainsCredentials =
+                        hasProfileCredentials(PROFILE_PLAYER_SETTINGS_FEATURE, remoteBlob.features.playerSettings) ||
+                            hasProfileCredentials(PROFILE_DEBRID_SETTINGS_FEATURE, remoteBlob.features.debridSettings) ||
+                            hasProfileCredentials(PROFILE_TMDB_SETTINGS_FEATURE, remoteBlob.features.tmdbSettings) ||
+                            hasProfileCredentials(PROFILE_MDBLIST_SETTINGS_FEATURE, remoteBlob.features.mdbListSettings)
                     if (remoteSignature == localSignature) {
                         log.d { "pull(profileId=$profileId) — remote matches local" }
                         return@withLock false
@@ -152,6 +157,10 @@ object ProfileSettingsSync {
 
                     if (ProfileRepository.activeProfileId != profileId) return@withLock false
                     applyRemoteBlob(remoteBlob)
+                    if (remoteContainsCredentials) {
+                        // Replace any legacy cloud copy with the credential-free local export.
+                        pushToRemoteLocked(profileId, exportSettingsBlob())
+                    }
                     skipNextPushSignature = currentObservedStateSignature()
                 } finally {
                     isApplyingRemoteBlob = false
