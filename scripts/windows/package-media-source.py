@@ -100,6 +100,13 @@ def main() -> None:
 
     build_metadata = bundle / "build-metadata"
     build_metadata.mkdir()
+    builder_diff = subprocess.run(
+        ["git", "-C", str(builder), "diff", "--binary", "HEAD"],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ).stdout
+    (build_metadata / "builder-working-tree.patch").write_bytes(builder_diff)
     for name in ("CMakeCache.txt", "build.ninja", "install_manifest.txt"):
         source = build_dir / name
         if source.is_file():
@@ -154,6 +161,9 @@ def main() -> None:
         "builder": {
             "repository": "https://github.com/shinchiro/mpv-winbuild-cmake",
             "commit": args.builder_commit,
+            "workingTreeClean": not bool(builder_diff),
+            "workingTreeDiffSha256": hashlib.sha256(builder_diff).hexdigest(),
+            "workingTreePatch": "build-metadata/builder-working-tree.patch",
             "configureArguments": args.configure_arguments,
             "buildCommands": [
                 "ninja -C build_aarch64 download || true",
@@ -201,7 +211,9 @@ def main() -> None:
         "Build using the recorded configure arguments and commands in the "
         "Arch Linux build container shown in the workflow run. The source trees "
         "are included as working files so generated or locally patched source "
-        "is retained along with the pristine repository snapshots.\n",
+        "is retained along with the pristine repository snapshots. Apply "
+        "build-metadata/builder-working-tree.patch to the pinned builder checkout "
+        "before rebuilding; its SHA-256 is recorded in SOURCE-MANIFEST.json.\n",
         encoding="utf-8",
     )
 
