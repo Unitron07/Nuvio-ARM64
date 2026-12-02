@@ -83,13 +83,11 @@ jobs:
             head_ref=$(git -C "$source" symbolic-ref -q HEAD || true)
             upstream=$(git -C "$source" rev-parse --symbolic-full-name '@{upstream}' 2>/dev/null || true)
             if [ -z "$head_ref" ] || [ -z "$upstream" ]; then
-              git -C "$source" remote set-head origin --auto >/dev/null
-              default_branch=$(git -C "$source" symbolic-ref -q refs/remotes/origin/HEAD || true)
-              if [ -z "$default_branch" ]; then
+              branch=$(git -C "$source" ls-remote --symref origin HEAD | awk '$1 == "ref:" && $3 == "HEAD" { sub("refs/heads/", "", $2); print $2 }')
+              if [ -z "$branch" ]; then
                 echo "Cannot identify the default branch for $source" >&2
                 exit 1
               fi
-              branch="${default_branch#refs/remotes/}"
               git -C "$source" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" >/dev/null
               git -C "$source" switch --force-create codex-source-capture >/dev/null
               git -C "$source" branch --set-upstream-to="origin/$branch" codex-source-capture >/dev/null
