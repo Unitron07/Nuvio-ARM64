@@ -24,7 +24,6 @@ internal actual object MdbListSettingsStorage {
     private const val showOnHeroKey = "mdblist_show_on_hero"
     private val syncKeys = listOf(
         enabledKey,
-        apiKey,
         useImdbKey,
         useTmdbKey,
         useTomatoesKey,
@@ -67,7 +66,6 @@ internal actual object MdbListSettingsStorage {
 
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
-        loadApiKey()?.let { put(apiKey, encodeSyncString(it)) }
         loadUseImdb()?.let { put(useImdbKey, encodeSyncBoolean(it)) }
         loadUseTmdb()?.let { put(useTmdbKey, encodeSyncBoolean(it)) }
         loadUseTomatoes()?.let { put(useTomatoesKey, encodeSyncBoolean(it)) }
@@ -82,7 +80,6 @@ internal actual object MdbListSettingsStorage {
     actual fun replaceFromSyncPayload(payload: JsonObject) {
         store.removeAll(syncKeys.map(ProfileScopedKey::of))
         payload.decodeSyncBoolean(enabledKey)?.let(::saveEnabled)
-        payload.decodeSyncString(apiKey)?.let(::saveApiKey)
         payload.decodeSyncBoolean(useImdbKey)?.let(::saveUseImdb)
         payload.decodeSyncBoolean(useTmdbKey)?.let(::saveUseTmdb)
         payload.decodeSyncBoolean(useTomatoesKey)?.let(::saveUseTomatoes)
