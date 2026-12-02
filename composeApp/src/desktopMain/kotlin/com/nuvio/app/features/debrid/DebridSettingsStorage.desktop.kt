@@ -64,10 +64,10 @@ internal actual object DebridSettingsStorage {
     actual fun loadStreamDescriptionTemplate(): String? = loadString(streamDescriptionTemplateKey)
     actual fun saveStreamDescriptionTemplate(template: String) = saveString(streamDescriptionTemplateKey, template)
     actual fun loadPendingDeviceAuthorization(providerId: String): String? =
-        loadString(pendingDeviceAuthorizationKey(providerId))
+        store.getSecretString(ProfileScopedKey.of(pendingDeviceAuthorizationKey(providerId)))
 
     actual fun savePendingDeviceAuthorization(providerId: String, payload: String) =
-        saveString(pendingDeviceAuthorizationKey(providerId), payload)
+        store.putSecretString(ProfileScopedKey.of(pendingDeviceAuthorizationKey(providerId)), payload)
 
     actual fun clearPendingDeviceAuthorization(providerId: String) =
         store.remove(ProfileScopedKey.of(pendingDeviceAuthorizationKey(providerId)))
@@ -100,8 +100,6 @@ internal actual object DebridSettingsStorage {
         payload.decodeSyncBoolean(enabledKey)?.let(::saveEnabled)
         payload.decodeSyncBoolean(cloudLibraryEnabledKey)?.let(::saveCloudLibraryEnabled)
         payload.decodeSyncString(preferredResolverProviderIdKey)?.let(::savePreferredResolverProviderId)
-        DebridProviders.all().forEach { provider ->
-        }
         payload.decodeSyncInt(instantPlaybackPreparationLimitKey)?.let(::saveInstantPlaybackPreparationLimit)
         payload.decodeSyncInt(streamMaxResultsKey)?.let(::saveStreamMaxResults)
         payload.decodeSyncString(streamSortModeKey)?.let(::saveStreamSortMode)
