@@ -110,14 +110,12 @@ there is NO silent profile migration. The fork and official app may share data:
 installer identity separation does not establish safe simultaneous production
 profile use. Use a separate Windows test user for all installation tests.
 
-No Windows signing configuration was found or added. Packages are unsigned;
-checksums do not establish publisher identity or SmartScreen trust. jpackage
+The owner chose unsigned public distribution. Packages remain unsigned; checksums do not establish publisher identity or SmartScreen trust. Windows may warn or block the installer. jpackage
 Windows prerequisites are documented by [Oracle](https://docs.oracle.com/en/java/javase/21/jpackage/packaging-overview.html).
 
-## Public release blockers (all open)
+## Public release gate status
 
-`.github/arm64-release-policy.json` records unresolved gates; it does not assert
-clearance or provide an automatic publish path. Inherited desktop/mobile release
+`.github/arm64-release-policy.json` records the source-closure blocker and the decisions already made. Public distribution remains disabled until the exact native source closure is proven. Inherited desktop/mobile release
 workflows are restricted to the official upstream repository to avoid a fork
 publish bypass.
 
