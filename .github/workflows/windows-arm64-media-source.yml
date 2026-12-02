@@ -97,12 +97,18 @@ jobs:
           ninja -C build_x86_64 llvm
           ninja -C build_x86_64 rustup
           ninja -C build_x86_64 cargo-clean
-          ninja -C build_aarch64 llvm-clang
+          if ! ninja -C build_aarch64 llvm-clang; then
+            find build_aarch64 -type f -name '*configure*.log' \
+              -print -exec tail -n 100 {} \;
+            find build_x86_64 -type f -name '*configure*.log' \
+              -print -exec tail -n 100 {} \;
+            exit 1
+          fi
           if ! ninja -C build_aarch64 mpv; then
             find build_aarch64 -type f -name '*configure*.log' \
-              -print -exec tail -n 80 {} \\\;
+              -print -exec tail -n 80 {} \;
             find build_x86_64 -type f -name '*configure*.log' \
-              -print -exec tail -n 80 {} \\\;
+              -print -exec tail -n 80 {} \;
             exit 1
           fi
           ninja -C build_aarch64 mpv-packaging
