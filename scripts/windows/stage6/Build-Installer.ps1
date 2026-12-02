@@ -27,6 +27,13 @@ if ((Get-FileHash -LiteralPath $sourceBundle -Algorithm SHA256).Hash -ine $media
 }
 Copy-Item -LiteralPath $sourceBundle -Destination (Join-Path $destination 'CORRESPONDING-SOURCE.tar.zst')
 Copy-Item -LiteralPath $mediaProvenancePath -Destination (Join-Path $destination 'NATIVE-SOURCE-PROVENANCE.json')
+$mediaNoticeTree=Join-Path $pwd 'build/windows-media-arm64/notices/media'
+$mediaLicenseIndex=Join-Path $mediaNoticeTree 'LICENSE-INDEX.json'
+if (-not (Test-Path -LiteralPath $mediaLicenseIndex)) { throw 'Media dependency license index is missing from the installer input.' }
+$mediaLicenseEntries=@(Get-Content -LiteralPath $mediaLicenseIndex -Raw | ConvertFrom-Json)
+if ($mediaLicenseEntries.Count -eq 0) { throw 'Media dependency license index is empty.' }
+$mediaLicenseDestination=Join-Path $destination 'ARM64-Media-Source-Licenses'
+Copy-Item -LiteralPath $mediaNoticeTree -Destination $mediaLicenseDestination -Recurse
 $cfg=Get-Content "$image/app/Nuvio-ARM64.cfg" -Raw
 if ($cfg -notmatch 'com.nuvio.app.MainKt' -or $cfg.Contains([IO.Path]::GetFullPath($pwd))) { throw 'Unexpected or checkout-dependent launcher.' }
 # Install known notices beside the app, retaining JDK legal/ and JAR META-INF notices.
