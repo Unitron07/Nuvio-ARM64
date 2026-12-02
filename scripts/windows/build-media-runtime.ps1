@@ -40,7 +40,8 @@ if ($SourceBuildDirectory) {
     if ($mediaProvenance.schema -ne 'nuvio-arm64-corresponding-source-v1') { throw 'Unexpected media source manifest.' }
     $sourceDll = Join-Path $sourceRoot 'runtime/libmpv-2.dll'
     if (-not (Test-Path -LiteralPath $sourceDll)) { throw 'Source-built ARM64 libmpv is missing.' }
-    if ((Get-FileHash -LiteralPath $sourceDll -Algorithm SHA256).Hash -ine $mediaProvenance.runtimeDll.sha256) {
+    $sourceDllHash = (Get-FileHash -LiteralPath $sourceDll -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($sourceDllHash -ine $mediaProvenance.runtimeDll.sha256 -or $sourceDllHash -ine $mediaProvenance.binary.sha256) {
         throw 'The source-built libmpv hash does not match its provenance.'
     }
     $sourceBundlePath = Join-Path $sourceRoot $mediaProvenance.correspondingSource.name
