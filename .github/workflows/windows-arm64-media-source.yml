@@ -145,11 +145,20 @@ jobs:
               -print -exec tail -n 100 {} \;
             exit 1
           fi
+          touch "$RUNNER_TEMP/mpv-build-start"
           if ! ninja -C build_aarch64 mpv; then
-            find build_aarch64 -type f -name '*configure*.log' \
-              -print -exec tail -n 80 {} \;
-            find build_x86_64 -type f -name '*configure*.log' \
-              -print -exec tail -n 80 {} \;
+            # Print only the step that failed in this run: its log was written
+            # after the marker but its ExternalProject stamp was never touched.
+            find build_aarch64 build_x86_64 -type f -name '*-err.log' \
+                -newer "$RUNNER_TEMP/mpv-build-start" -print 2>/dev/null |
+              while read -r err; do
+                stamp="${err%-err.log}"
+                [ -f "$stamp" ] && continue
+                echo "::group::Failed step ${stamp##*/}"
+                tail -n 60 "${stamp}-out.log" 2>/dev/null || true
+                tail -n 120 "$err"
+                echo "::endgroup::"
+              done
             exit 1
           fi
           ninja -C build_aarch64 mpv-packaging
