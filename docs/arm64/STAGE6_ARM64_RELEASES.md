@@ -74,17 +74,22 @@ version. MSI numbers are not derived by stripping alpha. Dev images use revision
    no inherited secrets. Set public NUVIO_SUPABASE_* repository variables if an
    owner image needs configured authentication; never add service-role keys.
 5. ARM64/x64 integration and QuickJS pass before native ARM64 image construction.
-   Existing pinned hash checks, media lifecycle, HTTP/HTTPS, closure, image/JAR PE
-   audit and packaged startup smoke remain required. The audited image is passed
-   to native jpackage/WiX, not rebuilt by a second Compose packaging task. The
-   resulting MSI must report Arm64 template, exact ProductName/Version/UpgradeCode
-   and per-user scope. WiX must be on PATH. Native ARM64 jpackage capability is a
-   construction gate; a failure must not be worked around using an x64 launcher.
-6. Internal artifact `windows-arm64-internal-installer` includes MSI, SHA256SUMS,
-   image file hash inventory, native provenance, notices, LICENSE and explicit
-   unsigned/development status. `arm64-candidate-metadata` records the exact
-   upstream and downstream relationship. The inventory is equivalent dependency
-   evidence, not a complete license-cleared SPDX SBOM.
+   Candidate builds first run `windows-arm64-media-source.yml` from the pinned
+   builder recipe, then package only its hash-matched ARM64 DLL. The source archive
+   and source manifest must match the exact DLL hash and record every resolved
+   dependency revision. Existing media lifecycle, HTTP/HTTPS, closure, image/JAR
+   PE audit and packaged startup smoke remain required. The audited image is
+   passed to native jpackage/WiX, not rebuilt by a second Compose packaging task.
+   The resulting MSI must report Arm64 template, exact ProductName/Version/
+   UpgradeCode and per-user scope. WiX must be on PATH. Native ARM64 jpackage
+   capability is a construction gate; a failure must not be worked around using
+   an x64 launcher.
+6. The internal candidate bundle includes the MSI, SHA256SUMS, image file hash
+   inventory, native provenance, license notices, the matching
+   `CORRESPONDING-SOURCE.tar.zst`, LICENSE and explicit unsigned/development
+   status. `arm64-candidate-metadata` records the exact upstream and downstream
+   relationship. The source archive is kept with the candidate so the exact
+   corresponding sources can be attached with any later public binary.
 7. A separate write-token job executes no checked-out application code and creates
    a **metadata-only draft**. Existing published releases are never modified;
    existing drafts are retained. No installers are attached while release gates
@@ -119,14 +124,14 @@ Windows prerequisites are documented by [Oracle](https://docs.oracle.com/en/java
 workflows are restricted to the official upstream repository to avoid a fork
 publish bypass.
 
-- libmpv archive pin `015f133399b3525021b6d937cf54ace2761d4f70224d5e62f5df24191b28f398`,
-  builder recipe `1f8d2e76255abc48f0456d9be99b4cab9c6566e6`, mpv
-  `e471496c56f0f49c133bd88b50aed62b845f1909`, FFmpeg
-  `9a861e9687d30e657d59521817cad18405995983`: full static dependency graph,
-  corresponding-source availability and complete redistribution notices remain
-  unresolved. Existing build provenance/hashes and runtime closure are not legal
-  clearance. Include QuickJS, Vulkan, WebView2, JDK, Skiko and all other shipped
-  dependencies in the final review. Retain original upstream and vendor licenses.
+- The historical libmpv archive
+  `015f133399b3525021b6d937cf54ace2761d4f70224d5e62f5df24191b28f398` is not
+  source-cleared. Candidate builds now use a downstream build that captures the
+  exact transitive source revisions and packages a matching source archive. The
+  policy gate remains false until a completed candidate build is reviewed and the
+  matching source asset is included with the public binary. Include QuickJS,
+  Vulkan, WebView2, JDK, Skiko and all other shipped dependencies in the final
+  review. Retain original upstream and vendor licenses.
 - Windows ARM64 credential values in desktop preferences are protected with
   current-user DPAPI encryption; ordinary preferences keep their existing format.
   Legacy plaintext values, Supabase sessions and PKCE verifiers migrate on first

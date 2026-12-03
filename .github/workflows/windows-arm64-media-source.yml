@@ -1,0 +1,236 @@
+name: Windows ARM64 media build with corresponding source
+on:
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Immutable application source commit for the source build record
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - scripts/windows/package-media-source.py
+      - .github/workflows/windows-arm64-media-source.yml
+      - scripts/windows/build-media-runtime.ps1
+      - scripts/windows/media-builder/**
+concurrency:
+  group: media-source-${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    container:
+      image: ghcr.io/shinchiro/archlinux:latest
+    steps:
+      - name: Check out application source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out pinned mpv builder
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: shinchiro/mpv-winbuild-cmake
+          ref: 1f8d2e76255abc48f0456d9be99b4cab9c6566e6
+          path: builder
+          persist-credentials: false
+      - name: Restore pinned media toolchain cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            builder/clang_root
+            builder/src_packages
+            builder/build_x86_64
+            builder/build_aarch64
+          key: mpv-arm64-toolchain-v2-1f8d2e76255abc48f0456d9be99b4cab9c6566e6-${{ github.run_id }}
+          restore-keys: |
+            mpv-arm64-toolchain-v2-1f8d2e76255abc48f0456d9be99b4cab9c6566e6-
+      - name: Build ARM64 libmpv from captured source revisions
+        shell: bash
+        working-directory: builder
+        run: |
+          set -euo pipefail
+          git config --global user.name github-actions
+          git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git config --global safe.directory "$PWD"
+          # Make every pinned `git am --3way` patch step idempotent against the
+          # restored source cache. The helper is registered with intent-to-add
+          # so builder-working-tree.patch records it in the source bundle.
+          install -m 755 "$GITHUB_WORKSPACE/scripts/windows/media-builder/apply-patches-once.sh" \
+            scripts/apply-patches-once.sh
+          git add --intent-to-add scripts/apply-patches-once.sh
+          python - <<'PY'
+          from pathlib import Path
+          old = "PATCH_COMMAND ${EXEC} git am --3way "
+          new = "PATCH_COMMAND ${EXEC} bash ${CMAKE_SOURCE_DIR}/scripts/apply-patches-once.sh "
+          expected = {
+              "packages/curl.cmake", "packages/fontconfig.cmake", "packages/libbs2b.cmake",
+              "packages/libvpl.cmake", "packages/luajit.cmake", "packages/mbedtls.cmake",
+              "packages/megasdk.cmake", "packages/mujs.cmake", "packages/nettle.cmake",
+              "packages/openssl.cmake", "packages/spirv-cross.cmake",
+              "toolchain/llvm/llvm-openmp.cmake",
+          }
+          found = set()
+          for path in [*Path("packages").glob("*.cmake"), *Path("toolchain").rglob("*.cmake")]:
+              content = path.read_text(encoding="utf-8")
+              if old in content:
+                  if content.count(old) != 1:
+                      raise SystemExit(f"{path}: unexpected patch command layout; refusing rewrite.")
+                  found.add(path.as_posix())
+                  path.write_text(content.replace(old, new), encoding="utf-8")
+          if found != expected:
+              raise SystemExit(f"Pinned patch commands changed; refusing an unverified rewrite: {sorted(found ^ expected)}")
+          # FFmpeg removed its OpenGL output device; carry the recipe's own later
+          # fix (mpv-winbuild-cmake aab7204, "ffmpeg: remove opengl").
+          path = Path("packages/ffmpeg.cmake")
+          content = path.read_text(encoding="utf-8")
+          flag = "        --enable-opengl\n"
+          if content.count(flag) != 1:
+              raise SystemExit("Pinned ffmpeg recipe changed; refusing an unverified rewrite.")
+          path.write_text(content.replace(flag, ""), encoding="utf-8")
+          PY
+          for repo in src_packages/*/; do
+            if [ -d "$repo.git" ]; then
+              git -C "$repo" am --abort >/dev/null 2>&1 || true
+            fi
+          done
+          cmake \
+            -DTARGET_ARCH=x86_64-w64-mingw32 \
+            -DCOMPILER_TOOLCHAIN=clang \
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \
+            -DMINGW_INSTALL_PREFIX="$PWD/build_x86_64/x86_64-w64-mingw32" \
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \
+            -G Ninja --fresh -B build_x86_64 -S "$PWD"
+          cmake \
+            -DTARGET_ARCH=aarch64-w64-mingw32 \
+            -DCOMPILER_TOOLCHAIN=clang \
+            -DCMAKE_INSTALL_PREFIX="$PWD/clang_root" \
+            -DMINGW_INSTALL_PREFIX="$PWD/build_aarch64/aarch64-w64-mingw32" \
+            -DSINGLE_SOURCE_LOCATION="$PWD/src_packages" \
+            -DRUSTUP_LOCATION="$PWD/clang_root/install_rustup" \
+            -DENABLE_CCACHE=ON \
+            -DCLANG_PACKAGES_LTO=ON \
+            -G Ninja --fresh -B build_aarch64 -S "$PWD"
+          ninja -C build_aarch64 download || true
+          # The pinned recipe tracks most dependencies' default branches, and the
+          # source cache never re-fetches them, so hold known-good revisions:
+          # - fontconfig: parent of dff5c35 ("Add portal indexer APIs"), the last
+          #   revision the recipe's patch applies to.
+          # - aom: a363a956a fixes the speed_features.c build break introduced by
+          #   36d15d737 ("Tune subpel_search_method sf for cpu 2").
+          # - curl: parent of 978cce12 ("fix OpenSSL v4.1 no-deprecated build").
+          #   Later curl calls ASN1_STRING_get_length whenever OpenSSL reports
+          #   4.1, but the cached OpenSSL 4.1-dev snapshot predates that function.
+          #   The recipe's curl patch applies at this revision.
+          # (The recipe's GIT_RESET only acts in its opt-in force-update step.)
+          # A tree already at the pin, or at the pin plus one recipe patch commit,
+          # is kept; anything else is reset and its build stamps cleared so it is
+          # patched and rebuilt. The source bundle records the revision built.
+          for hold in \
+              fontconfig=be20036a56b47a8fea5012fc2896beed6481f3ec \
+              aom=a363a956a42f856a2790d9e59fcbbd7c4f30e02a \
+              curl=318bd978ea2d36ace36b42da2174b79c3abd89a3; do
+            name=${hold%%=*} pin=${hold#*=} src="src_packages/${hold%%=*}"
+            test -d "$src/.git"
+            if [ "$(git -C "$src" rev-parse HEAD)" != "$pin" ] &&
+               [ "$(git -C "$src" rev-parse -q --verify HEAD^ || true)" != "$pin" ]; then
+              git -C "$src" fetch -q --filter=tree:0 origin "$pin" || true
+              git -C "$src" reset -q --hard "$pin"
+              rm -f "build_aarch64/packages/$name-prefix/src/$name-stamp/$name-"{patch,configure,build,install,done}
+              echo "$name held at $pin"
+            fi
+          done
+          ninja -C build_aarch64 \
+            gcc-binutils-download llvm-wrapper-download mingw-w64-download \
+            mingw-w64-headers-download cppwinrt-download gcc-download \
+            mingw-w64-crt-download gendef-download widl-download rustup-download \
+            llvm-download llvm-compiler-rt-builtin-download llvm-libcxx-download \
+            llvm-compiler-rt-download llvm-openmp-download winpthreads-download
+          ninja -C build_x86_64 llvm-download rustup-download
+          if ! ninja -C build_x86_64 llvm; then
+            find build_x86_64/toolchain/llvm-prefix/src -type f -iname '*build*.log' \
+              -print -exec tail -n 120 {} \;
+            exit 1
+          fi
+          ninja -C build_x86_64 rustup
+          ninja -C build_x86_64 cargo-clean
+          if ! ninja -C build_aarch64 llvm-clang; then
+            find build_aarch64 -type f -name '*configure*.log' \
+              -print -exec tail -n 100 {} \;
+            find build_x86_64 -type f -name '*configure*.log' \
+              -print -exec tail -n 100 {} \;
+            exit 1
+          fi
+          touch "$RUNNER_TEMP/mpv-build-start"
+          if ! ninja -C build_aarch64 mpv; then
+            # Print only the step that failed in this run: its log was written
+            # after the marker but its ExternalProject stamp was never touched.
+            find build_aarch64 build_x86_64 -type f -name '*-err.log' \
+                -newer "$RUNNER_TEMP/mpv-build-start" -print 2>/dev/null |
+              while read -r err; do
+                stamp="${err%-err.log}"
+                [ -f "$stamp" ] && continue
+                echo "::group::Failed step ${stamp##*/}"
+                tail -n 60 "${stamp}-out.log" 2>/dev/null || true
+                tail -n 120 "$err"
+                echo "::endgroup::"
+              done
+            exit 1
+          fi
+          ninja -C build_aarch64 mpv-packaging
+      - name: Save pinned media toolchain cache
+        if: always()
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            builder/clang_root
+            builder/src_packages
+            builder/build_x86_64
+            builder/build_aarch64
+          key: mpv-arm64-toolchain-v2-1f8d2e76255abc48f0456d9be99b4cab9c6566e6-${{ github.run_id }}
+      - name: Capture the matching DLL, source trees, build recipe and notices
+        shell: bash
+        env:
+          SOURCE_REF: ${{ inputs.source_ref || github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/media-corresponding-source/extracted
+          archive=$(find builder/build_aarch64 -maxdepth 1 -type f -name 'mpv-dev-aarch64*.7z' -print -quit)
+          test -n "$archive"
+          7z x -y "$archive" -obuild/media-corresponding-source/extracted
+          dll=$(find build/media-corresponding-source/extracted -type f -iname 'libmpv-2.dll' -print -quit)
+          test -n "$dll"
+          python scripts/windows/package-media-source.py \
+            --builder-root builder \
+            --build-dir builder/build_aarch64 \
+            --archive "$archive" \
+            --extracted-dll "$dll" \
+            --output-dir build/media-corresponding-source \
+            --builder-commit 1f8d2e76255abc48f0456d9be99b4cab9c6566e6 \
+            --application-source-commit "$SOURCE_REF" \
+            --configure-arguments 'TARGET_ARCH=aarch64-w64-mingw32; COMPILER_TOOLCHAIN=clang; CMAKE_INSTALL_PREFIX=clang_root; MINGW_INSTALL_PREFIX=build_aarch64/aarch64-w64-mingw32; SINGLE_SOURCE_LOCATION=src_packages; RUSTUP_LOCATION=clang_root/install_rustup; ENABLE_CCACHE=ON; CLANG_PACKAGES_LTO=ON; generator=Ninja'
+          rm -rf build/media-corresponding-source/extracted
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path("build/media-corresponding-source/provenance.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          data["applicationSourceCommit"] = os.environ["SOURCE_REF"]
+          data["workflowRun"] = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          data["containerImage"] = "ghcr.io/shinchiro/archlinux:latest"
+          path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          sha256sum build/media-corresponding-source/CORRESPONDING-SOURCE.tar.zst \
+            build/media-corresponding-source/runtime/libmpv-2.dll \
+            build/media-corresponding-source/provenance.json
+      - name: Upload source-closed ARM64 media build
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-arm64-media-corresponding-source
+          path: build/media-corresponding-source/
+          if-no-files-found: error
+          retention-days: 30
