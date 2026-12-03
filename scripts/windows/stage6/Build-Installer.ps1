@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory=$true)][string]$PackageVersion,
     [Parameter(Mandatory=$true)][string]$RecipeCommit,
     [Parameter(Mandatory=$true)][string]$UpstreamTag,
-    [Parameter(Mandatory=$true)][string]$UpstreamCommit
+    [Parameter(Mandatory=$true)][string]$UpstreamCommit,
+    # Set only when .github/arm64-release-policy.json clears public distribution.
+    [switch]$PublicRelease
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -79,7 +81,7 @@ $inventory=Get-ChildItem -LiteralPath $image -Recurse -File | ForEach-Object {
 [ordered]@{schema='nuvio-arm64-internal-candidate-v2';source=$source;recipeCommit=$RecipeCommit;
     upstreamTag=$UpstreamTag;upstreamCommit=$UpstreamCommit;version=$Version;packageVersion=$PackageVersion;
     installerName=$name;installerSha256=(Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant();
-    architecture='arm64';signed=$false;publicDistributionCleared=$false;
+    architecture='arm64';signed=$false;publicDistributionCleared=$PublicRelease.IsPresent;
     runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;
     wixVersion='4.0.6';wixPackageSha256=$tools.WixSha256;
     ageVersion='1.3.2';ageArchiveSha256=$tools.AgeSha256;
@@ -87,9 +89,16 @@ $inventory=Get-ChildItem -LiteralPath $image -Recurse -File | ForEach-Object {
     ConvertTo-Json -Depth 5 | Set-Content "$destination/BUILD-PROVENANCE.json"
 Copy-Item build/windows-media-arm64/provenance.json "$destination/NATIVE-PROVENANCE.json"
 Copy-Item $licenses "$destination/notices" -Recurse
-@('UNSIGNED OWNER-ONLY TEST CANDIDATE. PUBLIC DISTRIBUTION IS NOT CLEARED.',
-  "Application source=$source", "Packaging recipe=$RecipeCommit",
-  'The matching native corresponding-source archive is included in this internal candidate. Public distribution remains disabled pending final source and release review.') | Set-Content "$destination/STATUS.txt"
+$status = if ($PublicRelease) {
+    @('UNSIGNED PUBLIC RELEASE. Public distribution cleared by the owner release policy.',
+      "Application source=$source", "Packaging recipe=$RecipeCommit",
+      'The matching native corresponding-source archive is published with this release.')
+} else {
+    @('UNSIGNED OWNER-ONLY TEST CANDIDATE. PUBLIC DISTRIBUTION IS NOT CLEARED.',
+      "Application source=$source", "Packaging recipe=$RecipeCommit",
+      'The matching native corresponding-source archive is included in this internal candidate. Public distribution remains disabled pending final source and release review.')
+}
+$status | Set-Content "$destination/STATUS.txt"
 Get-ChildItem -LiteralPath $destination -Recurse -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object FullName | ForEach-Object {
     "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetRelativePath($destination,$_.FullName).Replace('\','/'))"
 } | Set-Content "$destination/SHA256SUMS.txt"

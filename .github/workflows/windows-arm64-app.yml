@@ -250,8 +250,9 @@ jobs:
           PACKAGE_VERSION: ${{ inputs.package_version }}
           UPSTREAM_TAG: ${{ inputs.upstream_tag }}
           UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+          PUBLIC_RELEASE: ${{ inputs.public_release }}
         run: |
-          ./.packaging-recipe/scripts/windows/stage6/Build-Installer.ps1 -Version $env:VERSION_NAME -PackageVersion $env:PACKAGE_VERSION -RecipeCommit '${{ github.sha }}' -UpstreamTag $env:UPSTREAM_TAG -UpstreamCommit $env:UPSTREAM_SHA
+          ./.packaging-recipe/scripts/windows/stage6/Build-Installer.ps1 -Version $env:VERSION_NAME -PackageVersion $env:PACKAGE_VERSION -RecipeCommit '${{ github.sha }}' -UpstreamTag $env:UPSTREAM_TAG -UpstreamCommit $env:UPSTREAM_SHA -PublicRelease:($env:PUBLIC_RELEASE -eq 'true')
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: inputs.build_msi && inputs.public_release && success()
         with:

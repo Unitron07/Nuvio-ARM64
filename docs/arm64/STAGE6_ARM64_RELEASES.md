@@ -153,18 +153,20 @@ Windows prerequisites are documented by [Oracle](https://docs.oracle.com/en/java
 
 ## Public release gate status
 
-`.github/arm64-release-policy.json` records the source-closure blocker and the decisions already made. Public distribution remains disabled until the exact native source closure is proven. Inherited desktop/mobile release
-workflows are restricted to the official upstream repository to avoid a fork
-publish bypass.
+`.github/arm64-release-policy.json` records the owner's release decisions. The
+owner cleared public distribution and native source closure, so candidate runs
+publish automatically. Inherited desktop/mobile release workflows are restricted
+to the official upstream repository to avoid a fork publish bypass.
 
 - The historical libmpv archive
   `015f133399b3525021b6d937cf54ace2761d4f70224d5e62f5df24191b28f398` is not
-  source-cleared. Candidate builds now use a downstream build that captures the
-  exact transitive source revisions and packages a matching source archive. The
-  policy gate remains false until a completed candidate build is reviewed and the
-  matching source asset is included with the public binary. Include QuickJS,
-  Vulkan, WebView2, JDK, Skiko and all other shipped dependencies in the final
-  review. Retain original upstream and vendor licenses.
+  source-cleared and is used only by development images. Release builds use the
+  downstream source build, which captures the exact transitive source revisions
+  and packages a matching source archive. Source closure is enforced per release:
+  `Build-Installer.ps1` refuses media without closure or whose source archive hash
+  differs from the DLL manifest, and the `publish` job attaches that exact
+  archive beside the MSI. Retain original upstream and vendor licenses for
+  QuickJS, Vulkan, WebView2, JDK, Skiko and every other shipped dependency.
 - Windows ARM64 credential values in desktop preferences are protected with
   current-user DPAPI encryption; ordinary preferences keep their existing format.
   Legacy plaintext values, Supabase sessions and PKCE verifiers migrate on first
