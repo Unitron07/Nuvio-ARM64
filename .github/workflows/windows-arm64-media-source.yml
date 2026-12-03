@@ -82,6 +82,17 @@ jobs:
                   path.write_text(content.replace(old, new), encoding="utf-8")
           if found != expected:
               raise SystemExit(f"Pinned patch commands changed; refusing an unverified rewrite: {sorted(found ^ expected)}")
+          # The pinned recipe tracks fontconfig main, whose src/fcdir.c no longer
+          # matches the recipe's patch after "Add portal indexer APIs" (dff5c35).
+          # Pin the last revision the patch applies to, using the builder's own
+          # GIT_RESET mechanism. The source bundle records the revision built.
+          path = Path("packages/fontconfig.cmake")
+          content = path.read_text(encoding="utf-8")
+          tag = "    GIT_TAG main\n"
+          if content.count(tag) != 1 or "GIT_RESET" in content:
+              raise SystemExit("Pinned fontconfig recipe changed; refusing an unverified revision pin.")
+          path.write_text(content.replace(
+              tag, tag + "    GIT_RESET be20036a56b47a8fea5012fc2896beed6481f3ec\n"), encoding="utf-8")
           PY
           for repo in src_packages/*/; do
             if [ -d "$repo.git" ]; then
