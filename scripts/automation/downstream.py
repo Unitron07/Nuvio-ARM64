@@ -107,7 +107,7 @@ def upsert_issue(api, repo, marker, title, body, labels=()):
         if missing:
             api.request("POST", f"repos/{repo}/issues/{found['number']}/labels", {"labels": missing})
         # Preserve successful dispatch receipts across later ancestry/body refreshes.
-        for receipt in re.findall(r"<!-- (?:sync-dispatched:[0-9a-f]{40}|candidate-dispatched:[A-Za-z0-9.-]+) -->", found.get("body") or ""):
+        for receipt in re.findall(r"<!-- (?:sync-dispatched:[0-9a-f]{40}|candidate-(?:dispatched|run|retries-exhausted):[A-Za-z0-9.-]+) -->", found.get("body") or ""):
             payload["body"] += "\n" + receipt
         # Keep closed records closed. Immutable candidate identities avoid repeated notifications.
         if found["body"] != payload["body"]:
@@ -261,17 +261,22 @@ def automatic_candidate_key(upstream_tag, revision):
     return f"{channel}{patch}-r{revision}"
 
 
-def prepare_integrated_candidate(api, repo, release, upstream_sha, downstream_sha):
+def read_ledger(downstream_sha):
+    # Read the ledger at the exact main commit being extended, not the job checkout,
+    # which can predate a sync merge that happened after this run started.
+    return json.loads(git("show", f"{downstream_sha}:.github/arm64-candidates.json"))
+
+
+def prepare_integrated_candidate(api, repo, release, upstream_sha, downstream_sha, retry=False):
     """Allocate and validate a candidate ledger PR, then merge the generated record.
 
     Returns (candidate_id, created). Only a newly allocated candidate is built, so
     records the owner allocated or an earlier run built are never dispatched twice.
+    retry allocates the next revision of a release whose candidates all failed.
     """
-    # Read the ledger at the exact main commit being extended, not the job checkout,
-    # which can predate a sync merge that happened after this run started.
-    ledger = json.loads(git("show", f"{downstream_sha}:.github/arm64-candidates.json"))
+    ledger = read_ledger(downstream_sha)
     for key, record in ledger.items():
-        if record.get("release_id") == release["id"]:
+        if record.get("release_id") == release["id"] and not retry:
             return key, False
 
     prior = [record for record in ledger.values() if record.get("upstream_tag") == release["tag_name"]]
@@ -353,6 +358,71 @@ def prepare_integrated_candidate(api, repo, release, upstream_sha, downstream_sh
     return candidate_id, True
 
 
+MAX_CANDIDATE_ATTEMPTS = 3
+FAILED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "startup_failure"}
+
+
+def latest_candidate_run(api, repo, candidate_id):
+    response = api.request("GET", f"repos/{repo}/actions/workflows/windows-arm64-release.yml/runs"
+                                  "?event=workflow_dispatch&per_page=100")
+    title = f"ARM64 candidate {candidate_id}"
+    runs = [run for run in response["workflow_runs"] if run.get("display_title") == title]
+    return max(runs, key=lambda run: (run["created_at"], run["id"]), default=None)
+
+
+def dispatch_candidate(api, repo, issue, candidate_id):
+    api.request("POST", f"repos/{repo}/actions/workflows/windows-arm64-release.yml/dispatches",
+                {"ref": "main", "inputs": {"candidate_id": candidate_id}})
+    issue["body"] = (issue.get("body") or "") + f"\n<!-- candidate-run:{candidate_id} -->"
+    api.request("PATCH", f"repos/{repo}/issues/{issue['number']}", {"body": issue["body"]})
+
+
+def retry_failed_candidate(api, repo, release, upstream_sha, downstream_sha, issue):
+    """Allocate another revision when the newest candidate build of a release failed.
+
+    A dispatched candidate is never rebuilt (its version is immutable), so a failed
+    build would otherwise stall the release. Retries are capped per upstream release.
+    """
+    attempts = {key: record for key, record in read_ledger(downstream_sha).items()
+                if record.get("release_id") == release["id"]}
+    if not attempts:
+        return
+    latest_id, latest = max(attempts.items(), key=lambda item: int(item[1]["revision"]))
+    run = latest_candidate_run(api, repo, latest_id)
+    if run is None:
+        # A retry is recorded only once dispatched; one without that receipt was
+        # allocated but never reached GitHub, so dispatch it now.
+        if int(latest["revision"]) > 1 and f"<!-- candidate-run:{latest_id} -->" not in (issue.get("body") or ""):
+            dispatch_candidate(api, repo, issue, latest_id)
+            summary(f"Dispatched allocated retry {latest_id}.")
+        return
+    if run.get("status") != "completed" or run.get("conclusion") not in FAILED_CONCLUSIONS:
+        return
+    tag = version(latest["upstream_tag"], int(latest["revision"]), int(latest["package_sequence"]))["version"]
+    if api.request("GET", f"repos/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}", missing=True):
+        return
+    if len(attempts) >= MAX_CANDIDATE_ATTEMPTS:
+        exhausted = f"<!-- candidate-retries-exhausted:{release['id']} -->"
+        if exhausted not in (issue.get("body") or ""):
+            api.request("POST", f"repos/{repo}/issues/{issue['number']}/comments",
+                        {"body": f"Build of candidate {latest_id} failed ({run['html_url']}). "
+                                 f"All {MAX_CANDIDATE_ATTEMPTS} automatic attempts for {release['tag_name']} "
+                                 "have failed; fix the build, then allocate a new revision manually."})
+            issue["body"] = (issue.get("body") or "") + "\n" + exhausted
+            api.request("PATCH", f"repos/{repo}/issues/{issue['number']}", {"body": issue["body"]})
+            summary(f"Gave up on {release['tag_name']} after {len(attempts)} failed candidates.")
+        return
+    candidate_id, created = prepare_integrated_candidate(api, repo, release, upstream_sha, downstream_sha,
+                                                         retry=True)
+    if not created:
+        return
+    api.request("POST", f"repos/{repo}/issues/{issue['number']}/comments",
+                {"body": f"Build of candidate {latest_id} failed ({run['html_url']}); "
+                         f"retrying as {candidate_id} (attempt {len(attempts) + 1} of {MAX_CANDIDATE_ATTEMPTS})."})
+    dispatch_candidate(api, repo, issue, candidate_id)
+    summary(f"Candidate {latest_id} failed; allocated and dispatched retry {candidate_id}.")
+
+
 def newest_release(releases):
     """The one upstream release worth building: the most recently published non-draft."""
     published = [r for r in releases if not r.get("draft") and r.get("published_at")]
@@ -385,7 +455,8 @@ def monitor(api, repo, upstream, tag):
                 "validation job passes. Once integrated, the monitor allocates the next revision and MSI sequence "
                 "and dispatches windows-arm64-release, which publishes a prerelease carrying the upstream release "
                 "notes when .github/arm64-release-policy.json clears public distribution (otherwise an encrypted "
-                "internal candidate and a metadata-only draft). Conflicts or failed checks stop the flow here. "
+                "internal candidate and a metadata-only draft). Conflicts or failed checks stop the flow here; a "
+                f"failed release build is retried as a new revision, up to {MAX_CANDIDATE_ATTEMPTS} candidates. "
                 "Only the newest upstream release is built; older open records are closed as superseded.\n\n"
                 "Alpha/beta/rc are prereleases even if GitHub labels them stable. "
                 "Deleted/replaced releases do not delete this audit record; changed tags create a new identity.\n")
@@ -420,6 +491,8 @@ def monitor(api, repo, upstream, tag):
                 summary(f"Candidate {candidate_id} was already allocated; not dispatching it again.")
             api.request("PATCH", f"repos/{repo}/issues/{issue['number']}",
                         {"body": issue["body"] + "\n" + candidate_receipt})
+        elif integrated:
+            retry_failed_candidate(api, repo, release, source, base, issue)
         summary(issue["html_url"])
 
 
