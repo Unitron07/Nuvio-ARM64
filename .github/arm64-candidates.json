@@ -25,5 +25,14 @@
     "revision": 1,
     "package_sequence": 3,
     "delivery_recipient": "age12yrxaa67csgxu5cp662yjc4y4h8m9pl40qjy6nktcdr4l3vjt9es9jrqpu"
+  },
+  "alpha41-r1": {
+    "release_id": 463900951,
+    "upstream_tag": "0.1.41-alpha",
+    "upstream_sha": "ba5fa773593395ea17485427c656dfc0e2538ac2",
+    "downstream_sha": "167acffc2ca85865912ba296c1dda593f62fbef8",
+    "revision": 1,
+    "package_sequence": 4,
+    "delivery_recipient": "age12yrxaa67csgxu5cp662yjc4y4h8m9pl40qjy6nktcdr4l3vjt9es9jrqpu"
   }
 }
