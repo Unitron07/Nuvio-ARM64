@@ -121,18 +121,13 @@ jobs:
           #   revision the recipe's patch applies to.
           # - aom: a363a956a fixes the speed_features.c build break introduced by
           #   36d15d737 ("Tune subpel_search_method sf for cpu 2").
-          # - curl: parent of 978cce12 ("fix OpenSSL v4.1 no-deprecated build").
-          #   Later curl calls ASN1_STRING_get_length whenever OpenSSL reports
-          #   4.1, but the cached OpenSSL 4.1-dev snapshot predates that function.
-          #   The recipe's curl patch applies at this revision.
           # (The recipe's GIT_RESET only acts in its opt-in force-update step.)
           # A tree already at the pin, or at the pin plus one recipe patch commit,
           # is kept; anything else is reset and its build stamps cleared so it is
           # patched and rebuilt. The source bundle records the revision built.
           for hold in \
               fontconfig=be20036a56b47a8fea5012fc2896beed6481f3ec \
-              aom=a363a956a42f856a2790d9e59fcbbd7c4f30e02a \
-              curl=318bd978ea2d36ace36b42da2174b79c3abd89a3; do
+              aom=a363a956a42f856a2790d9e59fcbbd7c4f30e02a; do
             name=${hold%%=*} pin=${hold#*=} src="src_packages/${hold%%=*}"
             test -d "$src/.git"
             if [ "$(git -C "$src" rev-parse HEAD)" != "$pin" ] &&
@@ -165,7 +160,30 @@ jobs:
             exit 1
           fi
           touch "$RUNNER_TEMP/mpv-build-start"
-          if ! ninja -C build_aarch64 mpv; then
+          build_ok=true
+          # The recipe leaves curl out of its aggregate download target, so on a
+          # cold cache curl has no source tree until now. curl-download also
+          # builds curl's dependencies, OpenSSL included.
+          ninja -C build_aarch64 curl-download || build_ok=false
+          if "$build_ok"; then
+            # Later curl (from 978cce12, "fix OpenSSL v4.1 no-deprecated build")
+            # calls ASN1_STRING_get_length whenever OpenSSL reports 4.1. Older
+            # OpenSSL 4.1-dev snapshots, such as the cached one, lack it; hold
+            # curl at the parent of 978cce12 for those (the recipe's curl patch
+            # applies there). A fresh OpenSSL that has it keeps current curl.
+            pin=318bd978ea2d36ace36b42da2174b79c3abd89a3 src=src_packages/curl
+            if grep -rqs ASN1_STRING_get_length src_packages/openssl/include/openssl; then
+              echo "curl not held: OpenSSL provides ASN1_STRING_get_length"
+            elif [ "$(git -C "$src" rev-parse HEAD)" != "$pin" ] &&
+                 [ "$(git -C "$src" rev-parse -q --verify HEAD^ || true)" != "$pin" ]; then
+              git -C "$src" fetch -q --filter=tree:0 origin "$pin" || true
+              git -C "$src" reset -q --hard "$pin"
+              rm -f build_aarch64/packages/curl-prefix/src/curl-stamp/curl-{patch,configure,build,install,done}
+              echo "curl held at $pin"
+            fi
+            ninja -C build_aarch64 mpv || build_ok=false
+          fi
+          if ! "$build_ok"; then
             # Print only the step that failed in this run: its log was written
             # after the marker but its ExternalProject stamp was never touched.
             find build_aarch64 build_x86_64 -type f -name '*-err.log' \
