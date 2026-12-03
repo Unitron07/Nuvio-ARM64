@@ -11,6 +11,7 @@ on:
       - scripts/windows/package-media-source.py
       - .github/workflows/windows-arm64-media-source.yml
       - scripts/windows/build-media-runtime.ps1
+      - scripts/windows/media-builder/**
 concurrency:
   group: media-source-${{ github.workflow }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -54,19 +55,39 @@ jobs:
           git config --global user.name github-actions
           git config --global user.email 41898282+github-actions[bot]@users.noreply.github.com
           git config --global safe.directory "$PWD"
+          # Make every pinned `git am --3way` patch step idempotent against the
+          # restored source cache. The helper is registered with intent-to-add
+          # so builder-working-tree.patch records it in the source bundle.
+          install -m 755 "$GITHUB_WORKSPACE/scripts/windows/media-builder/apply-patches-once.sh" \
+            scripts/apply-patches-once.sh
+          git add --intent-to-add scripts/apply-patches-once.sh
           python - <<'PY'
           from pathlib import Path
-          path = Path("packages/fontconfig.cmake")
-          content = path.read_text(encoding="utf-8")
-          old = "PATCH_COMMAND ${EXEC} git am --3way ${CMAKE_CURRENT_SOURCE_DIR}/fontconfig-*.patch"
-          new = "PATCH_COMMAND ${EXEC} git am --no-3way ${CMAKE_CURRENT_SOURCE_DIR}/fontconfig-*.patch"
-          if content.count(old) != 1:
-              raise SystemExit("Pinned fontconfig patch command changed; refusing an unverified rewrite.")
-          path.write_text(content.replace(old, new), encoding="utf-8")
+          old = "PATCH_COMMAND ${EXEC} git am --3way "
+          new = "PATCH_COMMAND ${EXEC} bash ${CMAKE_SOURCE_DIR}/scripts/apply-patches-once.sh "
+          expected = {
+              "packages/curl.cmake", "packages/fontconfig.cmake", "packages/libbs2b.cmake",
+              "packages/libvpl.cmake", "packages/luajit.cmake", "packages/mbedtls.cmake",
+              "packages/megasdk.cmake", "packages/mujs.cmake", "packages/nettle.cmake",
+              "packages/openssl.cmake", "packages/spirv-cross.cmake",
+              "toolchain/llvm/llvm-openmp.cmake",
+          }
+          found = set()
+          for path in [*Path("packages").glob("*.cmake"), *Path("toolchain").rglob("*.cmake")]:
+              content = path.read_text(encoding="utf-8")
+              if old in content:
+                  if content.count(old) != 1:
+                      raise SystemExit(f"{path}: unexpected patch command layout; refusing rewrite.")
+                  found.add(path.as_posix())
+                  path.write_text(content.replace(old, new), encoding="utf-8")
+          if found != expected:
+              raise SystemExit(f"Pinned patch commands changed; refusing an unverified rewrite: {sorted(found ^ expected)}")
           PY
-          if [ -d src_packages/fontconfig/.git ]; then
-            git -C src_packages/fontconfig am --abort || true
-          fi
+          for repo in src_packages/*/; do
+            if [ -d "$repo.git" ]; then
+              git -C "$repo" am --abort >/dev/null 2>&1 || true
+            fi
+          done
           cmake \
             -DTARGET_ARCH=x86_64-w64-mingw32 \
             -DCOMPILER_TOOLCHAIN=clang \
