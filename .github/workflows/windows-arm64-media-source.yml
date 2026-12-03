@@ -113,13 +113,18 @@ jobs:
           #   revision the recipe's patch applies to.
           # - aom: a363a956a fixes the speed_features.c build break introduced by
           #   36d15d737 ("Tune subpel_search_method sf for cpu 2").
+          # - curl: parent of 978cce12 ("fix OpenSSL v4.1 no-deprecated build").
+          #   Later curl calls ASN1_STRING_get_length whenever OpenSSL reports
+          #   4.1, but the cached OpenSSL 4.1-dev snapshot predates that function.
+          #   The recipe's curl patch applies at this revision.
           # (The recipe's GIT_RESET only acts in its opt-in force-update step.)
           # A tree already at the pin, or at the pin plus one recipe patch commit,
           # is kept; anything else is reset and its build stamps cleared so it is
           # patched and rebuilt. The source bundle records the revision built.
           for hold in \
               fontconfig=be20036a56b47a8fea5012fc2896beed6481f3ec \
-              aom=a363a956a42f856a2790d9e59fcbbd7c4f30e02a; do
+              aom=a363a956a42f856a2790d9e59fcbbd7c4f30e02a \
+              curl=318bd978ea2d36ace36b42da2174b79c3abd89a3; do
             name=${hold%%=*} pin=${hold#*=} src="src_packages/${hold%%=*}"
             test -d "$src/.git"
             if [ "$(git -C "$src" rev-parse HEAD)" != "$pin" ] &&
