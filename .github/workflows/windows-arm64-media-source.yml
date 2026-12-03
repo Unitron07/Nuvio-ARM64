@@ -82,6 +82,14 @@ jobs:
                   path.write_text(content.replace(old, new), encoding="utf-8")
           if found != expected:
               raise SystemExit(f"Pinned patch commands changed; refusing an unverified rewrite: {sorted(found ^ expected)}")
+          # FFmpeg removed its OpenGL output device; carry the recipe's own later
+          # fix (mpv-winbuild-cmake aab7204, "ffmpeg: remove opengl").
+          path = Path("packages/ffmpeg.cmake")
+          content = path.read_text(encoding="utf-8")
+          flag = "        --enable-opengl\n"
+          if content.count(flag) != 1:
+              raise SystemExit("Pinned ffmpeg recipe changed; refusing an unverified rewrite.")
+          path.write_text(content.replace(flag, ""), encoding="utf-8")
           PY
           for repo in src_packages/*/; do
             if [ -d "$repo.git" ]; then
