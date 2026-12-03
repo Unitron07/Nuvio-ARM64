@@ -41,14 +41,11 @@ source archive and includes that archive and source provenance in the internal
 candidate bundle. Development-only image checks may still use the historical
 prebuilt archive; those bytes are not eligible for public distribution.
 
-The new workflow is a build path, not yet evidence that a particular release
-binary has passed source closure. Before setting
-`nativeLicenseAndCorrespondingSourceClosure=true`, inspect a completed source
-build artifact, confirm the source archive hash matches the DLL manifest, confirm
-the resolved dependency inventory is complete, and ensure the unencrypted
-corresponding-source archive will be distributed alongside the exact public
-binary. Keep `publicDistributionCleared=false` until the matching source asset is
-actually included with the release.
+The owner set `nativeLicenseAndCorrespondingSourceClosure=true` and
+`publicDistributionCleared=true`. Closure is checked for every release binary
+rather than once: the installer build refuses media whose source archive hash
+does not match the DLL manifest, and the release publishes the unencrypted
+corresponding-source archive alongside the exact MSI it belongs to.
 
 Build-only tools: WiX 4.0.6 package (MS-RL), source commit
 73c897383236ddbbbc6ba257634013c1269ceec2; age 1.3.2 (BSD-3-Clause),

@@ -245,9 +245,10 @@ class MonitorTests(unittest.TestCase):
     def test_integrated_release_never_requests_sync(self, ancestor, git):
         api = Mock()
         api.pages.return_value = [RELEASE]
-        with patch.object(d, "upsert_issue", return_value={"number": 9, "body": "candidate", "html_url": "candidate"}):
+        with patch.object(d, "upsert_issue", return_value={"number": 9, "body": "candidate", "html_url": "candidate"}), \
+             patch.object(d, "prepare_integrated_candidate", return_value=("stable0-r1", False)):
             d.monitor(api, "test/repo", "up/repo", "")
-        api.request.assert_not_called()
+        self.assertFalse(any("upstream-sync.yml" in c.args[1] for c in api.request.call_args_list))
 
     @patch.object(d, "git", return_value=SHA)
     @patch.object(d, "ancestry", return_value=False)
@@ -265,6 +266,7 @@ class MonitorTests(unittest.TestCase):
 
     def test_missing_tag_or_api_failure_does_not_create_candidate(self):
         api = Mock()
+        api.pages.return_value = [RELEASE]
         api.request.side_effect = RuntimeError("HTTP 404")
         with patch.object(d, "upsert_issue") as issue:
             with self.assertRaises(RuntimeError):

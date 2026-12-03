@@ -25,6 +25,8 @@ jobs:
       delivery_recipient: ${{ steps.candidate.outputs.delivery_recipient }}
       upstream_tag: ${{ steps.candidate.outputs.upstream_tag }}
       upstream_sha: ${{ steps.candidate.outputs.upstream_sha }}
+      prerelease: ${{ steps.candidate.outputs.prerelease }}
+      public_release: ${{ steps.candidate.outputs.public_release }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -62,8 +64,67 @@ jobs:
       delivery_recipient: ${{ needs.prepare.outputs.delivery_recipient }}
       upstream_tag: ${{ needs.prepare.outputs.upstream_tag }}
       upstream_sha: ${{ needs.prepare.outputs.upstream_sha }}
+      public_release: ${{ needs.prepare.outputs.public_release == 'true' }}
+  publish:
+    # Runs only when .github/arm64-release-policy.json clears every public gate.
+    needs: [prepare, package]
+    if: needs.prepare.outputs.public_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      # Trusted main checkout for the notes script only; no application code runs here.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: arm64-candidate-metadata
+          path: build/meta
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: windows-arm64-public-release-bundle
+          path: build/bundle
+      - name: Publish the release with the upstream release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE: ${{ needs.prepare.outputs.source }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          bundle=build/bundle out="$PWD/build/release"
+          mkdir -p "$out"
+          # The bundle was hashed on the Windows builder; refuse anything that changed since.
+          (cd "$bundle" && tr -d '\r' < SHA256SUMS.txt | sed '1s/^\xEF\xBB\xBF//' | sha256sum --check --strict --quiet)
+          msi="Nuvio-ARM64-Windows-arm64-$VERSION.msi"
+          src="Nuvio-ARM64-$VERSION-corresponding-source.tar.zst"
+          notices="Nuvio-ARM64-$VERSION-notices.zip"
+          cp "$bundle/$msi" "$out/$msi"
+          cp "$bundle/CORRESPONDING-SOURCE.tar.zst" "$out/$src"
+          (cd "$bundle" && zip -qr "$out/$notices" notices ./*.json)
+          (cd "$out" && sha256sum -- * > SHA256SUMS.txt)
+          python scripts/automation/release_notes.py build/meta/candidate.json "$msi" "$src" > build/body.md
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists; refusing to replace its assets." >&2
+            exit 1
+          fi
+          gh release create "$VERSION" "$out"/* --target "$SOURCE" --title "Nuvio-ARM64 $VERSION" \
+            --notes-file build/body.md "${flags[@]}"
+          url=$(gh release view "$VERSION" --json url --jq .url)
+          echo "Published $url" >> "$GITHUB_STEP_SUMMARY"
+          release_id=$(python -c "import json;print(int(json.load(open('build/meta/candidate.json'))['release_id']))")
+          for issue in $(gh issue list --label arm64-candidate --state open --limit 100 --json number,body \
+              --jq ".[] | select(.body | contains(\"<!-- upstream-release:${release_id}-\")) | .number"); do
+            gh issue close "$issue" --reason completed --comment "Published $url"
+          done
   draft:
     needs: [prepare, package]
+    if: needs.prepare.outputs.public_release != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

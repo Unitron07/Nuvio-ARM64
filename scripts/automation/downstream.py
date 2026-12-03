@@ -107,7 +107,7 @@ def upsert_issue(api, repo, marker, title, body, labels=()):
         if missing:
             api.request("POST", f"repos/{repo}/issues/{found['number']}/labels", {"labels": missing})
         # Preserve successful dispatch receipts across later ancestry/body refreshes.
-        for receipt in re.findall(r"<!-- sync-dispatched:[0-9a-f]{40} -->", found.get("body") or ""):
+        for receipt in re.findall(r"<!-- (?:sync-dispatched:[0-9a-f]{40}|candidate-dispatched:[A-Za-z0-9.-]+) -->", found.get("body") or ""):
             payload["body"] += "\n" + receipt
         # Keep closed records closed. Immutable candidate identities avoid repeated notifications.
         if found["body"] != payload["body"]:
@@ -184,7 +184,9 @@ def sync(api, repo, upstream, branch, tag=""):
             "headers/addons/debrid; touch/scroll/menu/sidebar/cache; auth/sync/resume/profile isolation; "
             "x64 and shared mobile code; unsupported P2P guard. See docs/arm64/STAGE6_SURFACE_VALIDATION.md.\n\n"
             f"Validation: https://github.com/{repo}/actions/workflows/upstream-validation.yml\n"
-            "Inspect matching SHA checks and perform Surface tests. Never auto-merge.\n")
+            "A conflict-free release-tag sync auto-merges only after all matching-SHA checks pass; "
+            "Dev syncs stay open for review. Conflicts, failed checks or unknown merge state stop automation. "
+            "Surface hardware QA is optional.\n")
     if not existing:
         work = Path(os.environ.get("RUNNER_TEMP", ".")) / "upstream-merge"
         git("worktree", "add", "--detach", str(work), base)
@@ -243,15 +245,126 @@ def sync(api, repo, upstream, branch, tag=""):
         summary(existing["html_url"] + " (unchanged; validation already requested)")
         return
     api.request("POST", f"repos/{repo}/actions/workflows/upstream-validation.yml/dispatches",
-                {"ref": "main", "inputs": {"source_sha": existing["head"]["sha"]}})
+                {"ref": "main", "inputs": {"source_sha": existing["head"]["sha"], "upstream_tag": tag}})
     api.request("PATCH", f"repos/{repo}/pulls/{existing['number']}",
                 {"body": (existing.get("body") or body) + "\n" + validation_marker})
     summary(existing["html_url"])
 
 
+def automatic_candidate_key(upstream_tag, revision):
+    match = re.fullmatch(r"v?\d+\.\d+\.(\d+)(?:-([A-Za-z0-9.-]+))?", upstream_tag)
+    if not match:
+        raise ValueError("Unsupported upstream release tag")
+    patch = int(match.group(1))
+    channel = (match.group(2) or "stable").split(".", 1)[0].lower()
+    channel = re.sub(r"[^a-z0-9]", "", channel) or "preview"
+    return f"{channel}{patch}-r{revision}"
+
+
+def prepare_integrated_candidate(api, repo, release, upstream_sha, downstream_sha):
+    """Allocate and validate a candidate ledger PR, then merge the generated record.
+
+    Returns (candidate_id, created). Only a newly allocated candidate is built, so
+    records the owner allocated or an earlier run built are never dispatched twice.
+    """
+    # Read the ledger at the exact main commit being extended, not the job checkout,
+    # which can predate a sync merge that happened after this run started.
+    ledger = json.loads(git("show", f"{downstream_sha}:.github/arm64-candidates.json"))
+    for key, record in ledger.items():
+        if record.get("release_id") == release["id"]:
+            return key, False
+
+    prior = [record for record in ledger.values() if record.get("upstream_tag") == release["tag_name"]]
+    revision = max((int(record["revision"]) for record in prior), default=0) + 1
+    sequence = max((int(record["package_sequence"]) for record in ledger.values()), default=0) + 1
+    recipient = next((record.get("delivery_recipient") for record in ledger.values()
+                      if record.get("delivery_recipient")), "")
+    if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
+        raise ValueError("Owner encryption recipient required; no plaintext candidate is allowed")
+    if not re.fullmatch(r"[0-9a-f]{40}", upstream_sha) or not re.fullmatch(r"[0-9a-f]{40}", downstream_sha):
+        raise ValueError("Immutable upstream and downstream SHAs are required")
+    if not ancestry(upstream_sha, downstream_sha):
+        raise ValueError("Upstream release source is not an ancestor of the integrated downstream source")
+    values = version(release["tag_name"], revision, sequence)
+    candidate_id = automatic_candidate_key(release["tag_name"], revision)
+    if candidate_id in ledger:
+        raise ValueError("Candidate key collision; manual allocation is required")
+    ledger[candidate_id] = {
+        "release_id": release["id"],
+        "upstream_tag": release["tag_name"],
+        "upstream_sha": upstream_sha,
+        "downstream_sha": downstream_sha,
+        "revision": revision,
+        "package_sequence": sequence,
+        "delivery_recipient": recipient,
+    }
+    marker = f"<!-- arm64-auto-candidate:{candidate_id} -->"
+
+    for pr in api.pages(f"repos/{repo}/pulls?state=all&base=main"):
+        if marker not in (pr.get("body") or ""):
+            continue
+        if pr["state"] == "closed":
+            if pr.get("merged_at"):
+                return candidate_id, False
+            raise RuntimeError("Candidate allocation PR was closed without merge; refusing to reopen it")
+        if ((pr.get("user") or {}).get("login") != "github-actions[bot]"
+                or (pr.get("base") or {}).get("ref") != "main"
+                or ((pr.get("head") or {}).get("repo") or {}).get("full_name") != repo):
+            raise RuntimeError("Existing candidate PR is not a trusted automation PR")
+        api.request("PUT", f"repos/{repo}/pulls/{pr['number']}/merge",
+                    {"sha": pr["head"]["sha"], "merge_method": "merge"})
+        return candidate_id, True
+
+    branch = f"automation/arm64-candidate-{release['id']}-{revision}"
+    if git("ls-remote", "origin", f"refs/heads/{branch}"):
+        raise RuntimeError("Candidate branch exists without its audit PR; refusing to overwrite it")
+    work = Path(os.environ.get("RUNNER_TEMP", ".")) / f"arm64-candidate-{release['id']}-{revision}"
+    git("worktree", "add", "--detach", str(work), downstream_sha)
+    try:
+        git("config", "user.name", "github-actions[bot]", cwd=work)
+        git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com", cwd=work)
+        candidate_file = work / ".github" / "arm64-candidates.json"
+        candidate_file.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+        git("add", ".github/arm64-candidates.json", cwd=work)
+        git("commit", "-m", f"Allocate ARM64 candidate {candidate_id}", cwd=work)
+        if git("ls-remote", "origin", "refs/heads/main").split()[0] != downstream_sha:
+            raise RuntimeError("main moved during candidate allocation; retry from the new main")
+        git("push", "origin", f"HEAD:refs/heads/{branch}", cwd=work, authenticated=True)
+        head = git("rev-parse", "HEAD", cwd=work)
+    finally:
+        git("worktree", "remove", "--force", str(work))
+
+    marker_body = (marker + "\nAutomatically allocated from integrated upstream release "
+                   + release["tag_name"] + ".\n\nUpstream release ID: " + str(release["id"])
+                   + "; source: " + upstream_sha + ".\nIntegrated downstream source: "
+                   + downstream_sha + ".\nVersion: " + values["version"] + "; MSI sequence: "
+                   + str(sequence) + ".\n\nThe trusted monitor verified release identity, source ancestry, "
+                   + "monotonic sequence and owner encryption recipient. This ledger-only PR auto-merges "
+                   + "when GitHub reports no conflicts.")
+    pr = api.request("POST", f"repos/{repo}/pulls", {
+        "title": f"Automated ARM64 candidate: {release['tag_name']} r{revision}",
+        "head": branch, "base": "main", "draft": False, "body": marker_body,
+    })
+    api.request("POST", f"repos/{repo}/issues/{pr['number']}/labels", {"labels": ["arm64-candidate"]})
+    result = api.request("PUT", f"repos/{repo}/pulls/{pr['number']}/merge",
+                         {"sha": head, "merge_method": "merge"})
+    if not (result or {}).get("merged"):
+        raise RuntimeError(f"GitHub did not merge candidate allocation {pr['html_url']}")
+    return candidate_id, True
+
+
+def newest_release(releases):
+    """The one upstream release worth building: the most recently published non-draft."""
+    published = [r for r in releases if not r.get("draft") and r.get("published_at")]
+    return max(published, key=lambda r: (r["published_at"], r["id"]), default=None)
+
+
 def monitor(api, repo, upstream, tag):
-    releases = ([api.request("GET", f"repos/{upstream}/releases/tags/{urllib.parse.quote(tag, safe='')}")]
-                if tag else api.pages(f"repos/{upstream}/releases"))
+    # Always list every release so an explicit --tag still knows which one is newest.
+    releases = api.pages(f"repos/{upstream}/releases")
+    newest = newest_release(releases)
+    if tag:
+        releases = [api.request("GET", f"repos/{upstream}/releases/tags/{urllib.parse.quote(tag, safe='')}")]
     git("fetch", "--no-tags", "origin", "main")
     base = git("rev-parse", "origin/main")
     for release in releases:
@@ -268,21 +381,45 @@ def monitor(api, repo, upstream, tag):
                 f"Exact-source sync proposal: https://github.com/{repo}/pulls?q=is%3Apr+head%3Aautomation%2Fupstream-{source}\n"
                 "Unintegrated sources request a sync proposal for this exact release tag, once per source. "
                 "A Dev merge alone is not proof that a release on another lineage is integrated.\n\n"
-                "Owner must approve/integrate the source, allocate revision and monotonic MSI sequence, then dispatch "
-                "windows-arm64-release from main. Alpha/beta/rc are prereleases even if GitHub labels them stable. "
-                "This issue is a candidate record, not authorization to package or publish.\n\n"
-                "Public gates: native license/corresponding-source closure, credential-at-rest decision, "
-                "Surface install/upgrade/uninstall and profile preservation, signing/trust decision. "
+                "Automatic release flow: a conflict-free release-tag sync auto-merges after every matching-SHA "
+                "validation job passes. Once integrated, the monitor allocates the next revision and MSI sequence "
+                "and dispatches windows-arm64-release, which publishes a prerelease carrying the upstream release "
+                "notes when .github/arm64-release-policy.json clears public distribution (otherwise an encrypted "
+                "internal candidate and a metadata-only draft). Conflicts or failed checks stop the flow here. "
+                "Only the newest upstream release is built; older open records are closed as superseded.\n\n"
+                "Alpha/beta/rc are prereleases even if GitHub labels them stable. "
                 "Deleted/replaced releases do not delete this audit record; changed tags create a new identity.\n")
         issue = upsert_issue(api, repo, marker, f"ARM64 candidate: {release['tag_name']} ({identity['key']})", body,
                              labels=["arm64-candidate"])
+        if issue.get("state") == "closed":
+            summary(issue["html_url"] + " (closed)")
+            continue
+        if newest and release["id"] != newest["id"]:
+            api.request("POST", f"repos/{repo}/issues/{issue['number']}/comments",
+                        {"body": f"Superseded by upstream {newest['tag_name']} ({newest['html_url']}). "
+                                 "Only the newest upstream release is built automatically."})
+            api.request("PATCH", f"repos/{repo}/issues/{issue['number']}",
+                        {"state": "closed", "state_reason": "not_planned"})
+            summary(f"Closed superseded {issue['html_url']}")
+            continue
         receipt = f"<!-- sync-dispatched:{source} -->"
-        if not integrated and issue.get("state") != "closed" and receipt not in (issue.get("body") or ""):
+        if not integrated and receipt not in (issue.get("body") or ""):
             api.request("POST", f"repos/{repo}/actions/workflows/upstream-sync.yml/dispatches",
                         {"ref": "main", "inputs": {"upstream_repository": upstream,
                                                    "upstream_branch": "Dev", "upstream_tag": release["tag_name"]}})
             api.request("PATCH", f"repos/{repo}/issues/{issue['number']}",
                         {"body": issue["body"] + "\n" + receipt})
+        candidate_receipt = f"<!-- candidate-dispatched:{release['id']}-{identity['key']} -->"
+        if integrated and candidate_receipt not in (issue.get("body") or ""):
+            candidate_id, created = prepare_integrated_candidate(api, repo, release, source, base)
+            if created:
+                api.request("POST", f"repos/{repo}/actions/workflows/windows-arm64-release.yml/dispatches",
+                            {"ref": "main", "inputs": {"candidate_id": candidate_id}})
+                summary(f"Allocated and dispatched ARM64 candidate {candidate_id}.")
+            else:
+                summary(f"Candidate {candidate_id} was already allocated; not dispatching it again.")
+            api.request("PATCH", f"repos/{repo}/issues/{issue['number']}",
+                        {"body": issue["body"] + "\n" + candidate_receipt})
         summary(issue["html_url"])
 
 

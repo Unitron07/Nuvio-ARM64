@@ -35,7 +35,16 @@ def prepare(candidate_id, api):
             raise ValueError("MSI sequence or fork version already allocated")
     values = version(record["upstream_tag"], record["revision"], sequence)
     return record | values | {"prerelease": release["prerelease"] or "-" in record["upstream_tag"],
-                              "upstream_url": release["html_url"]}
+                              "upstream_url": release["html_url"],
+                              "upstream_release_notes": release.get("body") or ""}
+
+
+PUBLIC_GATES = ("publicDistributionCleared", "nativeLicenseAndCorrespondingSourceClosure")
+
+
+def public_release_allowed(policy):
+    """Publish only when every licensing/distribution gate in the owner policy is cleared."""
+    return all(policy.get(gate) is True for gate in PUBLIC_GATES)
 
 
 def assert_first_attempt(candidate_id, api, run_id, attempt):
@@ -69,3 +78,6 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         for key in ["downstream_sha", "version", "package_version", "delivery_recipient", "upstream_tag", "upstream_sha"]:
             output.write(f"{key}={candidate[key]}\n")
+        output.write(f"prerelease={str(candidate['prerelease']).lower()}\n")
+        policy = json.loads(Path(".github/arm64-release-policy.json").read_text(encoding="utf-8"))
+        output.write(f"public_release={str(public_release_allowed(policy)).lower()}\n")

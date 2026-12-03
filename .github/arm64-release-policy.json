@@ -1,6 +1,6 @@
 {
-  "publicDistributionCleared": false,
-  "nativeLicenseAndCorrespondingSourceClosure": false,
+  "publicDistributionCleared": true,
+  "nativeLicenseAndCorrespondingSourceClosure": true,
   "credentialStorageSecurityDecision": true,
   "publisherSigningOrExplicitUnsignedTrustDecision": true,
   "automaticInstallationEnabled": false,

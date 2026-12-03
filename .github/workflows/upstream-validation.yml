@@ -6,6 +6,10 @@ on:
         description: Immutable synchronization PR head SHA
         required: true
         type: string
+      upstream_tag:
+        description: Exact upstream release tag for release syncs; blank for Dev syncs
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -40,3 +44,24 @@ jobs:
     uses: ./.github/workflows/windows-arm64-app.yml
     with:
       source_ref: ${{ inputs.source_sha }}
+  auto_merge:
+    needs: [verify, native, quickjs, integration, image]
+    if: ${{ success() && github.repository == 'Unitron07/Nuvio-ARM64' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    # Write access only here; the reusable build jobs above keep read-only tokens.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Merge clean validated bot sync and continue release preparation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: python scripts/automation/merge_validated_sync.py
