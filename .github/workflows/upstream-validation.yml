@@ -12,8 +12,6 @@ on:
         type: string
 permissions:
   contents: read
-  pull-requests: write
-  actions: write
 concurrency:
   group: upstream-validation-${{ inputs.source_sha }}
   cancel-in-progress: false
@@ -50,6 +48,11 @@ jobs:
     needs: [verify, native, quickjs, integration, image]
     if: ${{ success() && github.repository == 'Unitron07/Nuvio-ARM64' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    # Write access only here; the reusable build jobs above keep read-only tokens.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

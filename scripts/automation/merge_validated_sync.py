@@ -2,10 +2,14 @@
 import json
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 
 from downstream import GitHub, summary, validate_repo, version
+
+MERGEABLE_POLLS = 10
+MERGEABLE_WAIT_SECONDS = 6
 
 
 def graphql(token, query, variables):
@@ -42,9 +46,20 @@ def merge_validated_sync(api, repo, source, upstream_tag):
             or (pr.get("base") or {}).get("ref") != "main"
             or "upstream-sync" not in labels):
         raise RuntimeError("Sync PR identity or base does not match the validated candidate")
+    if not upstream_tag:
+        summary(f"Left {pr['html_url']} open: only release-tag syncs merge automatically; Dev syncs need review.")
+        return
     if "auto-resolved" in labels:
         summary(f"Left {pr['html_url']} open: it had merge conflicts resolved by rules.")
         return
+    # The list endpoint never reports mergeability; GitHub computes it lazily per PR.
+    for _ in range(MERGEABLE_POLLS):
+        pr = api.request("GET", f"repos/{repo}/pulls/{pr['number']}")
+        if pr.get("mergeable") is not None:
+            break
+        time.sleep(MERGEABLE_WAIT_SECONDS)
+    if pr.get("head", {}).get("sha") != source:
+        raise RuntimeError("Sync PR head moved after validation; refusing to merge unvalidated commits")
     if pr.get("mergeable") is not True:
         summary(f"Left {pr['html_url']} open: GitHub did not confirm a conflict-free merge.")
         return

@@ -1,5 +1,4 @@
 """Resolve an owner-reviewed ledger record; no mutable branch may select build code."""
-import base64
 import json
 import os
 from pathlib import Path
@@ -40,6 +39,14 @@ def prepare(candidate_id, api):
                               "upstream_release_notes": release.get("body") or ""}
 
 
+PUBLIC_GATES = ("publicDistributionCleared", "nativeLicenseAndCorrespondingSourceClosure")
+
+
+def public_release_allowed(policy):
+    """Publish only when every licensing/distribution gate in the owner policy is cleared."""
+    return all(policy.get(gate) is True for gate in PUBLIC_GATES)
+
+
 def assert_first_attempt(candidate_id, api, run_id, attempt):
     """A dispatched version is immutable; failures use a new reviewed revision."""
     if attempt != "1" or not run_id.isdigit():
@@ -71,5 +78,6 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         for key in ["downstream_sha", "version", "package_version", "delivery_recipient", "upstream_tag", "upstream_sha"]:
             output.write(f"{key}={candidate[key]}\n")
-        notes_b64 = base64.b64encode(candidate["upstream_release_notes"].encode("utf-8")).decode("ascii")
-        output.write(f"upstream_notes_b64={notes_b64}\n")
+        output.write(f"prerelease={str(candidate['prerelease']).lower()}\n")
+        policy = json.loads(Path(".github/arm64-release-policy.json").read_text(encoding="utf-8"))
+        output.write(f"public_release={str(public_release_allowed(policy)).lower()}\n")

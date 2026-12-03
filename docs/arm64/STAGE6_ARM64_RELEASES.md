@@ -21,7 +21,36 @@ receives an automatically dispatched exact-tag sync proposal (release lineage ca
 differ from Dev). A persisted dispatch receipt suppresses repeated requests;
 conflicts use the same diagnostic-issue path as Dev synchronization. Candidate
 issues link the exact source branch search. Closed candidate records do not
-request new syncs. No build starts from monitoring alone.
+request new syncs.
+
+## Automatic release flow
+
+A new upstream release is built and published without owner steps:
+
+1. The monitor opens the candidate issue and dispatches an exact-tag sync PR.
+   Only the newest upstream release is built; older open candidate issues are
+   closed as superseded.
+2. `upstream-validation.yml` runs native, QuickJS, integration and image checks on
+   the exact sync PR head. When all pass, the PR has no rule-resolved conflicts
+   and GitHub reports it mergeable, `merge_validated_sync.py` merges it and
+   re-dispatches the monitor for that tag. Dev syncs, conflicted or failed syncs
+   stay open for review.
+3. The monitor sees the release source in main, allocates the next revision and
+   globally increasing MSI sequence in a bot ledger PR, merges it, and dispatches
+   `windows-arm64-release.yml`. Already-allocated releases are never dispatched
+   again.
+4. When `.github/arm64-release-policy.json` sets both `publicDistributionCleared`
+   and `nativeLicenseAndCorrespondingSourceClosure` to `true`, the `publish` job
+   verifies the bundle checksums and publishes the release (a prerelease for
+   alpha/beta/rc tags) with the MSI, the matching corresponding-source archive,
+   notices and `SHA256SUMS.txt`. The body is a fixed install header followed by
+   the upstream release notes, with @mentions quoted and `#123` references
+   qualified to the upstream repository. The candidate issue is then closed.
+   While either gate is false, the run instead produces the owner-encrypted
+   candidate and a metadata-only draft, as before.
+
+Fully unattended runs require the `arm64-internal-candidate` environment to have
+no required reviewers; with reviewers configured, step 3 waits for approval.
 
 ## Version allocation
 
@@ -46,8 +75,11 @@ version. MSI numbers are not derived by stripping alpha. Dev images use revision
 
 ## Controlled build procedure
 
-1. Integrate and validate the exact upstream source. Do not auto-merge.
-2. Add an owner-reviewed record to `.github/arm64-candidates.json` on main, via PR:
+The automatic flow above performs these steps; they remain valid for a manual
+hotfix revision.
+
+1. Integrate and validate the exact upstream source.
+2. Add a record to `.github/arm64-candidates.json` on main, via PR:
 
 ```json
 {
@@ -90,10 +122,11 @@ version. MSI numbers are not derived by stripping alpha. Dev images use revision
    status. `arm64-candidate-metadata` records the exact upstream and downstream
    relationship. The source archive is kept with the candidate so the exact
    corresponding sources can be attached with any later public binary.
-7. A separate write-token job executes no checked-out application code and creates
-   a **metadata-only draft**. Existing published releases are never modified;
-   existing drafts are retained. No installers are attached while release gates
-   are open. There is no publish command or automatic-installer enable switch.
+7. A separate write-token job executes no checked-out application code. With the
+   public gates cleared it publishes the release described in the automatic flow;
+   otherwise it creates a **metadata-only draft** with no installers attached.
+   Existing releases are never modified. There is no automatic-installer enable
+   switch.
 
 Native release packaging is experimental pending the first approved candidate
 run. Normal PR CI supplies an app image, not an installer. Current ledger is empty
