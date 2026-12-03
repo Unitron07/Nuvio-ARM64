@@ -101,8 +101,84 @@ class MonitorTests(unittest.TestCase):
     def test_receipt_prevents_second_allocation(self):
         receipt = f"<!-- candidate-dispatched:{NEW['id']}-"
         identity = d.release_identity(NEW, SHA)
-        api, allocate = self.run_monitor([NEW], issue_body=f"{receipt}{identity['key']} -->")
+        with patch.object(d, "retry_failed_candidate") as retry:
+            api, allocate = self.run_monitor([NEW], issue_body=f"{receipt}{identity['key']} -->")
         allocate.assert_not_called()
+        retry.assert_called_once()
+
+
+def record(revision, sequence):
+    return {"release_id": NEW["id"], "upstream_tag": NEW["tag_name"], "revision": revision,
+            "package_sequence": sequence, "delivery_recipient": RECIPIENT}
+
+
+def run(candidate_id, conclusion="failure", status="completed", created="2026-12-03T00:00:00Z"):
+    return {"id": 7, "display_title": f"ARM64 candidate {candidate_id}", "status": status,
+            "conclusion": conclusion, "created_at": created, "html_url": "https://runs/7"}
+
+
+class RetryTests(unittest.TestCase):
+    def retry(self, ledger, runs, published=None, body="", created=True):
+        api = Mock()
+
+        def request(method, path, data=None, missing=False):
+            if "/runs?" in path:
+                return {"workflow_runs": runs}
+            if "/releases/tags/" in path:
+                return published
+            return {}
+        api.request.side_effect = request
+        issue = {"number": 96, "body": body}
+        with patch.object(d, "git", return_value=json.dumps(ledger)), patch.object(d, "summary"), \
+             patch.object(d, "prepare_integrated_candidate",
+                          return_value=(f"alpha41-r{len(ledger) + 1}", created)) as allocate:
+            d.retry_failed_candidate(api, "me/fork", NEW, SHA, BASE, issue)
+        return api, allocate, issue
+
+    def calls(self, api, method, fragment):
+        return [c for c in api.request.call_args_list if c.args[0] == method and fragment in c.args[1]]
+
+    def test_failed_build_gets_next_revision_and_is_dispatched(self):
+        api, allocate, issue = self.retry({"alpha41-r1": record(1, 4)}, [run("alpha41-r1")])
+        self.assertTrue(allocate.call_args.kwargs["retry"])
+        dispatch = self.calls(api, "POST", "windows-arm64-release.yml/dispatches")
+        self.assertEqual([c.args[2]["inputs"]["candidate_id"] for c in dispatch], ["alpha41-r2"])
+        self.assertIn("<!-- candidate-run:alpha41-r2 -->", issue["body"])
+        self.assertIn("attempt 2 of 3", self.calls(api, "POST", "/comments")[0].args[2]["body"])
+
+    def test_running_successful_or_published_builds_are_left_alone(self):
+        for runs, published in [([run("alpha41-r1", None, "in_progress")], None),
+                                ([run("alpha41-r1", "success")], None),
+                                ([run("alpha41-r1")], {"id": 1})]:
+            api, allocate, _ = self.retry({"alpha41-r1": record(1, 4)}, runs, published)
+            allocate.assert_not_called()
+            self.assertEqual(self.calls(api, "POST", ""), [])
+
+    def test_only_the_newest_attempt_counts(self):
+        ledger = {"alpha41-r1": record(1, 4), "alpha41-r2": record(2, 5)}
+        api, allocate, _ = self.retry(ledger, [run("alpha41-r1"), run("alpha41-r2", None, "queued")])
+        allocate.assert_not_called()
+
+    def test_attempts_are_capped_and_reported_once(self):
+        ledger = {f"alpha41-r{i}": record(i, 3 + i) for i in range(1, d.MAX_CANDIDATE_ATTEMPTS + 1)}
+        last = f"alpha41-r{d.MAX_CANDIDATE_ATTEMPTS}"
+        api, allocate, issue = self.retry(ledger, [run(last)])
+        allocate.assert_not_called()
+        self.assertEqual(len(self.calls(api, "POST", "/comments")), 1)
+        api, allocate, _ = self.retry(ledger, [run(last)], body=issue["body"])
+        self.assertEqual(self.calls(api, "POST", ""), [])
+
+    def test_allocated_retry_that_never_ran_is_dispatched_once(self):
+        ledger = {"alpha41-r1": record(1, 4), "alpha41-r2": record(2, 5)}
+        api, allocate, issue = self.retry(ledger, [run("alpha41-r1")])
+        allocate.assert_not_called()
+        self.assertEqual(len(self.calls(api, "POST", "windows-arm64-release.yml/dispatches")), 1)
+        api, _, _ = self.retry(ledger, [run("alpha41-r1")], body=issue["body"])
+        self.assertEqual(self.calls(api, "POST", ""), [])
+
+    def test_first_candidate_without_a_run_is_not_redispatched(self):
+        api, allocate, _ = self.retry({"alpha41-r1": record(1, 4)}, [])
+        self.assertEqual(self.calls(api, "POST", ""), [])
 
 
 class AllocationTests(unittest.TestCase):
@@ -111,6 +187,15 @@ class AllocationTests(unittest.TestCase):
         with patch.object(d, "git", return_value=json.dumps(ledger)):
             self.assertEqual(d.prepare_integrated_candidate(Mock(), "me/fork", NEW, SHA, BASE),
                              ("alpha41-r1", False))
+
+    def test_retry_allocates_the_next_revision_and_sequence(self):
+        ledger = {"alpha41-r1": record(1, 4)}
+        api = Mock()
+        api.pages.return_value = [{"state": "closed", "merged_at": "2026-12-03T00:00:00Z",
+                                   "body": "<!-- arm64-auto-candidate:alpha41-r2 -->"}]
+        with patch.object(d, "git", return_value=json.dumps(ledger)), patch.object(d, "ancestry", return_value=True):
+            self.assertEqual(d.prepare_integrated_candidate(api, "me/fork", NEW, SHA, BASE, retry=True),
+                             ("alpha41-r2", False))
 
 
 class MergeValidatedSyncTests(unittest.TestCase):

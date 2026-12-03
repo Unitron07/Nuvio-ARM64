@@ -82,6 +82,16 @@ class ApiTests(unittest.TestCase):
         api.request.assert_called_once_with("POST", "repos/test/repo/issues/2/labels",
                                             {"labels": ["upstream-sync"]})
 
+    def test_body_refresh_keeps_dispatch_and_retry_receipts(self):
+        receipts = ["<!-- candidate-dispatched:2-abc -->", "<!-- candidate-run:alpha41-r2 -->",
+                    "<!-- candidate-retries-exhausted:2 -->"]
+        api = Mock()
+        api.pages.return_value = [{"number": 2, "body": "marker\nold\n" + "\n".join(receipts), "labels": []}]
+        issue = d.upsert_issue(api, "test/repo", "marker", "title", "new")
+        for receipt in receipts:
+            self.assertIn(receipt, issue["body"])
+        self.assertNotIn("old", issue["body"])
+
 
 class SyncTests(unittest.TestCase):
     def setUp(self):

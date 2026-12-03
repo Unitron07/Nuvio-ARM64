@@ -37,8 +37,11 @@ A new upstream release is built and published without owner steps:
    stay open for review.
 3. The monitor sees the release source in main, allocates the next revision and
    globally increasing MSI sequence in a bot ledger PR, merges it, and dispatches
-   `windows-arm64-release.yml`. Already-allocated releases are never dispatched
-   again.
+   `windows-arm64-release.yml`. A dispatched candidate is never rebuilt: if its
+   build fails and no release with its version exists, a later monitor run
+   allocates the next revision (`r2`, `r3`) and dispatches that instead, up to
+   three candidates per upstream release. After the third failure the candidate
+   issue gets one comment and the release waits for a manual revision.
 4. When `.github/arm64-release-policy.json` sets both `publicDistributionCleared`
    and `nativeLicenseAndCorrespondingSourceClosure` to `true`, the `publish` job
    verifies the bundle checksums and publishes the release (a prerelease for
