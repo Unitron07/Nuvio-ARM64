@@ -107,23 +107,29 @@ jobs:
             -DCLANG_PACKAGES_LTO=ON \
             -G Ninja --fresh -B build_aarch64 -S "$PWD"
           ninja -C build_aarch64 download || true
-          # The pinned recipe tracks fontconfig main, whose src/fcdir.c no longer
-          # matches the recipe's patch after "Add portal indexer APIs" (dff5c35).
-          # Hold fontconfig at its parent, the last revision the patch applies to.
+          # The pinned recipe tracks most dependencies' default branches, and the
+          # source cache never re-fetches them, so hold known-good revisions:
+          # - fontconfig: parent of dff5c35 ("Add portal indexer APIs"), the last
+          #   revision the recipe's patch applies to.
+          # - aom: a363a956a fixes the speed_features.c build break introduced by
+          #   36d15d737 ("Tune subpel_search_method sf for cpu 2").
           # (The recipe's GIT_RESET only acts in its opt-in force-update step.)
-          # A tree already at the pin, or at the pin plus the patch commit, is
-          # kept; anything else is reset and its build stamps cleared so it is
+          # A tree already at the pin, or at the pin plus one recipe patch commit,
+          # is kept; anything else is reset and its build stamps cleared so it is
           # patched and rebuilt. The source bundle records the revision built.
-          fontconfig_pin=be20036a56b47a8fea5012fc2896beed6481f3ec
-          fc=src_packages/fontconfig
-          test -d "$fc/.git"
-          if [ "$(git -C "$fc" rev-parse HEAD)" != "$fontconfig_pin" ] &&
-             [ "$(git -C "$fc" rev-parse -q --verify HEAD^ || true)" != "$fontconfig_pin" ]; then
-            git -C "$fc" fetch -q --filter=tree:0 origin "$fontconfig_pin" || true
-            git -C "$fc" reset -q --hard "$fontconfig_pin"
-            rm -f build_aarch64/packages/fontconfig-prefix/src/fontconfig-stamp/fontconfig-{patch,configure,build,install,done}
-            echo "fontconfig held at $fontconfig_pin"
-          fi
+          for hold in \
+              fontconfig=be20036a56b47a8fea5012fc2896beed6481f3ec \
+              aom=a363a956a42f856a2790d9e59fcbbd7c4f30e02a; do
+            name=${hold%%=*} pin=${hold#*=} src="src_packages/${hold%%=*}"
+            test -d "$src/.git"
+            if [ "$(git -C "$src" rev-parse HEAD)" != "$pin" ] &&
+               [ "$(git -C "$src" rev-parse -q --verify HEAD^ || true)" != "$pin" ]; then
+              git -C "$src" fetch -q --filter=tree:0 origin "$pin" || true
+              git -C "$src" reset -q --hard "$pin"
+              rm -f "build_aarch64/packages/$name-prefix/src/$name-stamp/$name-"{patch,configure,build,install,done}
+              echo "$name held at $pin"
+            fi
+          done
           ninja -C build_aarch64 \
             gcc-binutils-download llvm-wrapper-download mingw-w64-download \
             mingw-w64-headers-download cppwinrt-download gcc-download \
@@ -145,11 +151,20 @@ jobs:
               -print -exec tail -n 100 {} \;
             exit 1
           fi
+          touch "$RUNNER_TEMP/mpv-build-start"
           if ! ninja -C build_aarch64 mpv; then
-            find build_aarch64 -type f -name '*configure*.log' \
-              -print -exec tail -n 80 {} \;
-            find build_x86_64 -type f -name '*configure*.log' \
-              -print -exec tail -n 80 {} \;
+            # Print only the step that failed in this run: its log was written
+            # after the marker but its ExternalProject stamp was never touched.
+            find build_aarch64 build_x86_64 -type f -name '*-err.log' \
+                -newer "$RUNNER_TEMP/mpv-build-start" -print 2>/dev/null |
+              while read -r err; do
+                stamp="${err%-err.log}"
+                [ -f "$stamp" ] && continue
+                echo "::group::Failed step ${stamp##*/}"
+                tail -n 60 "${stamp}-out.log" 2>/dev/null || true
+                tail -n 120 "$err"
+                echo "::endgroup::"
+              done
             exit 1
           fi
           ninja -C build_aarch64 mpv-packaging
