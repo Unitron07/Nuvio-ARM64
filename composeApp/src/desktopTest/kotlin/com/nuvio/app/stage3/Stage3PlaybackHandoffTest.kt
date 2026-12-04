@@ -23,7 +23,7 @@ class Stage3PlaybackHandoffTest {
                 var disposedHandle = 0L
                 val controller = NativePlayerController(
                     host = NativePlayerHost(),
-                    nativeCreate = { _, source, headers, play, position, _, _, _, _, _ ->
+                    nativeCreate = { _, source, headers, _, play, position, _, _, _, _, _ ->
                         capturedSource = source
                         capturedHeaders = headers.toList()
                         capturedPosition = position
@@ -38,7 +38,7 @@ class Stage3PlaybackHandoffTest {
                     resolveControlsPage = { "about:blank" },
                 )
                 controller.attach(stream.playableDirectUrl!!,
-                    sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request), true, 12500L, 0, false) {
+                    sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request), "", true, 12500L, 0, false) {
                     fail("Unexpected create error: $it")
                 }
                 assertTrue(created.await(5, TimeUnit.SECONDS))
