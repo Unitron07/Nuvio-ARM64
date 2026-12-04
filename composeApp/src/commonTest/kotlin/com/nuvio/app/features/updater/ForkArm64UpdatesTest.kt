@@ -13,9 +13,10 @@ class ForkArm64UpdatesTest {
         assets = listOf(GitHubAssetDto(name, url ?: "${ForkArm64Updates.releaseRoot}/download/$tag/$name", 123, digest)),
     )
 
-    @Test fun arm64CandidateIsInformational() {
-        val result = ForkArm64Updates.select(listOf(release()), UpdateChannel.BETA)!!
-        assertTrue(result.informationalOnly)
+    @Test fun arm64CandidateIsInstallableAndBoundToItsDigest() {
+        val result = ForkArm64Updates.select(listOf(release(digest = "sha256:" + "AB".repeat(32))), UpdateChannel.BETA)!!
+        assertFalse(result.informationalOnly)
+        assertEquals("ab".repeat(32), result.expectedSha256)
         assertEquals("0.1.33-alpha+arm64.1", result.tag)
     }
 

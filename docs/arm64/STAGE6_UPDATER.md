@@ -47,20 +47,27 @@ transition to revision 1 of the same upstream basis.
 
 ## Transition gates
 
-**Phase A implemented:** informational discovery; the action is **View release**
-and opens the validated fork release page. Controller guards informational
-updates; desktop ARM64 download and installation entry points also reject them.
-No MSI is downloaded, executed, or trusted solely because GitHub reports a digest.
-A valid digest string is discovery metadata, not file-integrity verification.
+**Phase A (superseded):** informational discovery only; the action was **View
+release** and opened the validated fork release page.
 
-**Phase B pending:** physical fresh install/upgrade/profile/rollback testing of
-exact candidate bytes plus checksum/signature verification. Do not use a public
-release to test this; mocked release metadata tests require no publication.
+**Phase C implemented (owner-approved):** the banner matches upstream: **Update**
+downloads with a progress bar, then runs `msiexec /i` on the MSI and exits.
+Integrity binding, all in `AppUpdaterPlatform.desktop.kt`:
 
-**Phase C disabled:** automatic install requires a separately reviewed design
-that binds release ID/tag/source/asset, verifies downloaded bytes, handles signer
-trust and failure, and passes the owner upgrade matrix. Do not just flip the
-blocking checks or replace download URLs. No arbitrary update scripts are added.
+- `ForkArm64Updates.select()` still accepts only the exact fork asset name, URL
+  and release page, and now carries the asset's GitHub `sha256:` digest as
+  `AppUpdate.expectedSha256`.
+- The fork downloader refuses a missing/malformed digest or any URL outside
+  `Unitron07/Nuvio-ARM64/releases/download/`, hashes bytes while streaming, and
+  deletes the partial file on a size or SHA-256 mismatch.
+- Verified paths are remembered in memory only. Right before `msiexec`, the file
+  is hashed again; a mismatch or a file not verified in this process is deleted
+  and refused, so a file swapped in the user-writable updates folder never runs.
+- Packages are still unsigned, so the GitHub digest is the trust anchor: it
+  protects against corrupted or substituted downloads, not against a compromised
+  GitHub account. Authenticode signing remains a release gate.
+
+Upstream builds pass no digest and keep their original behavior.
 
 Original Nuvio attribution/documentation/license links remain. Updater tests in
 `ForkArm64UpdatesTest` cover strict assets/URLs/digests, missing release/asset,

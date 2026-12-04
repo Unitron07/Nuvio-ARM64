@@ -29,6 +29,8 @@ data class AppUpdate(
     val assetUrl: String,
     val assetSizeBytes: Long?,
     val informationalOnly: Boolean = false,
+    /** Lowercase hex SHA-256 the downloaded bytes must match; null when the source publishes none. */
+    val expectedSha256: String? = null,
 )
 
 data class AppUpdaterUiState(
@@ -220,6 +222,7 @@ class AppUpdaterController internal constructor(
             val result = AppUpdaterPlatform.downloadUpdateAsset(
                 assetUrl = update.assetUrl,
                 assetName = update.assetName,
+                expectedSha256 = update.expectedSha256,
             ) { downloadedBytes, totalBytes ->
                 downloadContext.ensureActive()
                 val progress = if (totalBytes != null && totalBytes > 0L) {

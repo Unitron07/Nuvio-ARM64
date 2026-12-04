@@ -206,7 +206,8 @@ private fun AppUpdateBanner(
     val updateLabel = listOfNotNull(
         update.tag,
         update.assetSizeBytes?.let(::formatFileSize),
-    ).joinToString(separator = " â€¢ ")
+    // Escaped so a re-encode of this file can't turn the bullet into mojibake again.
+    ).joinToString(separator = " • ")
 
     Box(
         modifier = Modifier
