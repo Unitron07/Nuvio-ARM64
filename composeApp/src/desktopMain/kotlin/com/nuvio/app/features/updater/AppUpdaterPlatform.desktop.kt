@@ -17,6 +17,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,8 @@ actual object AppUpdaterPlatform {
     // Decided by the package, not the CPU: a fork build must never query or install
     // upstream releases, even when its code runs on an x64 or emulated JVM.
     private val forkArm64 = AppVersionConfig.DESKTOP_FORK_WINDOWS_ARM64
+    // Path -> SHA-256 of downloads verified in this process; install requires a match.
+    private val verifiedDownloads = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val store = DesktopStorage.store(if (forkArm64) "nuvio_arm64_updater" else desktopUpdaterPreferencesName)
     actual val isDebugBuild: Boolean = false
     actual val hasSingleUpdateChannel: Boolean = !forkArm64
@@ -79,16 +82,28 @@ actual object AppUpdaterPlatform {
     }
 
     actual fun deleteDownloadedUpdate(path: String) {
+        verifiedDownloads.remove(File(path).absolutePath)
         File(path).delete()
     }
 
     actual suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSha256: String?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            check(!forkArm64) { "ARM64 updates are informational until installer and integrity validation is approved. Open the fork release page." }
+            if (forkArm64) {
+                // Fork installs run only bytes that match the digest GitHub published for
+                // this exact release asset; no digest or a foreign URL means no download.
+                check(expectedSha256 != null && expectedSha256.matches(sha256HexPattern)) {
+                    "This ARM64 release has no SHA-256 digest, so it can't be installed automatically."
+                }
+                check(assetUrl.startsWith("${ForkArm64Updates.releaseRoot}/download/")) {
+                    "Refusing to download an ARM64 update from outside the fork's releases."
+                }
+            }
+            verifiedDownloads.clear()
             clearDir(updatesDir())
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val destination = File(updatesDir(), safeName)
@@ -107,6 +122,7 @@ actual object AppUpdaterPlatform {
                 ?.toLongOrNull()
                 ?.takeIf { it > 0L }
             var downloadedBytes = 0L
+            val digest = MessageDigest.getInstance("SHA-256")
             try {
                 response.body()?.use { input ->
                     FileOutputStream(tempFile).use { output ->
@@ -115,6 +131,7 @@ actual object AppUpdaterPlatform {
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
                             downloadedBytes += read.toLong()
                             onProgress(downloadedBytes, totalBytes)
                         }
@@ -126,10 +143,17 @@ actual object AppUpdaterPlatform {
                     error(runBlocking { getString(Res.string.updates_download_failed) })
                 }
 
+                if (expectedSha256 != null) {
+                    check(digest.digest().toHex() == expectedSha256.lowercase(Locale.ROOT)) {
+                        "The downloaded update didn't match its published SHA-256 and was deleted."
+                    }
+                }
+
                 if (!tempFile.renameTo(destination)) {
                     tempFile.copyTo(destination, overwrite = true)
                     tempFile.delete()
                 }
+                expectedSha256?.let { verifiedDownloads[destination.absolutePath] = it.lowercase(Locale.ROOT) }
                 destination.absolutePath
             } catch (t: Throwable) {
                 if (tempFile.exists()) tempFile.delete()
@@ -138,14 +162,24 @@ actual object AppUpdaterPlatform {
         }
     }
 
-    actual fun canInstallDownloadedUpdate(): Boolean = !forkArm64
+    actual fun canInstallDownloadedUpdate(): Boolean = true
 
     actual fun openInstallPermissionSettings() = Unit
 
     actual fun installDownloadedUpdate(path: String): Result<Unit> = runCatching {
-        check(!forkArm64) { "Automatic ARM64 installation is disabled pending release safety gates." }
         val updateFile = File(path)
         check(updateFile.exists()) { runBlocking { getString(Res.string.updates_downloaded_file_missing) } }
+        if (forkArm64) {
+            // Re-hash right before msiexec: the file sat in a user-writable folder since download.
+            val expected = checkNotNull(verifiedDownloads[updateFile.absolutePath]) {
+                "This ARM64 update wasn't verified in this session. Download it again."
+            }
+            if (sha256Hex(updateFile) != expected) {
+                updateFile.delete()
+                verifiedDownloads.remove(updateFile.absolutePath)
+                error("The downloaded update changed after it was verified and was deleted. Download it again.")
+            }
+        }
 
         launchInstaller(updateFile)
         scheduleAppExit()
@@ -234,6 +268,23 @@ private fun desktopArchitectureFragments(): List<String> {
         arch.contains("64") -> listOf("x64", "x86_64", "amd64")
         else -> emptyList()
     }
+}
+
+private val sha256HexPattern = Regex("[0-9a-fA-F]{64}")
+
+private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+internal fun sha256Hex(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().toHex()
 }
 
 internal fun windowsInstallerCommand(updateFile: File): List<String> {

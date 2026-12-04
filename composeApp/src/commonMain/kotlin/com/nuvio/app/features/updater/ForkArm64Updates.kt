@@ -55,7 +55,8 @@ internal object ForkArm64Updates {
                 tag = tag, title = release.name?.takeIf { it.isNotBlank() } ?: tag,
                 notes = release.body.orEmpty(), releaseUrl = releaseUrl,
                 assetName = asset.name, assetUrl = asset.browserDownloadUrl, assetSizeBytes = asset.size,
-                informationalOnly = true,
+                // The desktop downloader refuses to keep or run bytes that don't match this.
+                expectedSha256 = asset.digest!!.removePrefix("sha256:").lowercase(),
             )
         }
 }
