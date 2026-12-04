@@ -3,6 +3,7 @@ package com.nuvio.app.stage3
 import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerEventSink
 import com.nuvio.app.features.player.desktop.NativePlayerHost
+import com.nuvio.app.features.player.desktop.mpvEndFileErrorMessage
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,7 +24,7 @@ class Stage3PlaybackFailureTest {
             resolveControlsPage = { "about:blank" },
             isHostDisplayable = { true },
             resolveHostView = { 1L },
-            nativeCreate = { _, source, _, _, _, _, _, _, _, sink ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, sink ->
                 val index = source.last().digitToInt()
                 sinks[index] = sink
                 started[index].countDown()
@@ -32,7 +33,7 @@ class Stage3PlaybackFailureTest {
             },
             nativeDispose = { disposed += it },
         )
-        fun attach(index: Int) = controller.attach("http://127.0.0.1/source$index", emptyMap(), true, 0L, 0, false) {
+        fun attach(index: Int) = controller.attach("http://127.0.0.1/source$index", emptyMap(), "", true, 0L, 0, false) {
             errors += "$index:$it"
             reported[index].countDown()
         }
@@ -54,7 +55,10 @@ class Stage3PlaybackFailureTest {
             finish[1].countDown()
             assertTrue(released.await(5, TimeUnit.SECONDS))
             SwingUtilities.invokeAndWait {}
-            assertEquals(listOf("0:Playback failed (mpv error -13).", "1:Playback failed (mpv error -13)."), errors.toList())
+            // Wording comes from upstream's localized mpv error builder; this test only
+            // checks that each active source reports once and retired callbacks don't.
+            val message = mpvEndFileErrorMessage(-13, null)
+            assertEquals(listOf("0:$message", "1:$message"), errors.toList())
             assertEquals(listOf(1L, 2L), disposed.toList())
         } finally {
             finish.forEach { it.countDown() }
