@@ -221,6 +221,23 @@ jobs:
           fi
           ninja -C build_x86_64 rustup
           ninja -C build_x86_64 cargo-clean
+          # libc++ must compile against its own build-tree headers only. The
+          # restored cache keeps the previous build's installed libc++ headers
+          # in the sysroot, which the cross clang searches after -I. Without
+          # -nostdinc++ (missing from alpha42-r1/r2 and this PR's runs), the
+          # build tree's <string.h> include_next reaches that installed copy,
+          # whose include guard is already set, instead of mingw's <string.h>,
+          # and memcpy/memcmp/strlen go undeclared. A cold build has no
+          # installed copy, so whenever libc++ is about to be rebuilt, remove
+          # it and reconfigure libc++ from scratch; its install step puts
+          # fresh headers back.
+          libcxx=build_aarch64/toolchain/llvm-libcxx-prefix/src
+          ninja -C build_aarch64 -n llvm-clang > "$RUNNER_TEMP/llvm-clang-plan.txt"
+          if grep -q "step for 'llvm-libcxx'" "$RUNNER_TEMP/llvm-clang-plan.txt"; then
+            rm -rf build_aarch64/aarch64-w64-mingw32/include/c++ "$libcxx/llvm-libcxx-build"
+            rm -f "$libcxx/llvm-libcxx-stamp/llvm-libcxx-"{configure,build,install,done}
+            echo "Rebuilding llvm-libcxx without the stale installed libc++ headers"
+          fi
           if ! ninja -C build_aarch64 llvm-clang; then
             dump_failed_steps
             exit 1
