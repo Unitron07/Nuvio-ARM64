@@ -187,14 +187,15 @@ jobs:
           hold_toolchain cppwinrt 4ce59bb813cc87b13661434ab8b1d8c82065a41c \
             build_aarch64/cppwinrt
           # Print only the steps that failed in this run: their logs were
-          # written after the marker but their ExternalProject stamps were
-          # never touched.
+          # written after the marker but their ExternalProject stamps were not
+          # touched afterwards. A restored cache can hold a stale stamp from an
+          # earlier success, which ninja leaves in place when the rerun fails.
           dump_failed_steps() {
             find build_aarch64 build_x86_64 -type f -name '*-err.log' \
                 -newer "$RUNNER_TEMP/mpv-build-start" -print 2>/dev/null |
               while read -r err; do
                 stamp="${err%-err.log}"
-                [ -f "$stamp" ] && continue
+                [ "$stamp" -nt "$err" ] && continue
                 echo "::group::Failed step ${stamp##*/}"
                 tail -n 80 "${stamp}-out.log" 2>/dev/null || true
                 tail -n 200 "$err"
