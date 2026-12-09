@@ -61,5 +61,14 @@
     "revision": 2,
     "package_sequence": 7,
     "delivery_recipient": "age12yrxaa67csgxu5cp662yjc4y4h8m9pl40qjy6nktcdr4l3vjt9es9jrqpu"
+  },
+  "alpha42-r3": {
+    "release_id": 474001601,
+    "upstream_tag": "0.1.42-alpha",
+    "upstream_sha": "61ffbf9fe212bd64c37b58e6b60d891076bd3d21",
+    "downstream_sha": "16f4239ea90587c19519fceb9c33972d9a6ae324",
+    "revision": 3,
+    "package_sequence": 8,
+    "delivery_recipient": "age12yrxaa67csgxu5cp662yjc4y4h8m9pl40qjy6nktcdr4l3vjt9es9jrqpu"
   }
 }
