@@ -197,8 +197,16 @@ jobs:
                 stamp="${err%-err.log}"
                 [ "$stamp" -nt "$err" ] && continue
                 echo "::group::Failed step ${stamp##*/}"
-                tail -n 80 "${stamp}-out.log" 2>/dev/null || true
-                tail -n 200 "$err"
+                # Warnings can push the first errors out of a plain tail, so
+                # print the failing commands and the first errors (with their
+                # include chain) before the tail.
+                echo "--- failing commands"
+                grep -A1 '^FAILED:' "${stamp}-out.log" 2>/dev/null | head -n 12 || true
+                echo "--- first errors"
+                grep -m 12 -B 6 -A 10 -E '(fatal )?error:' "$err" | head -n 260 || true
+                echo "--- end of the log"
+                tail -n 60 "${stamp}-out.log" 2>/dev/null || true
+                tail -n 60 "$err"
                 echo "::endgroup::"
                 echo "::error title=Media build step failed::${stamp##*/} (see the group above)"
               done || true
