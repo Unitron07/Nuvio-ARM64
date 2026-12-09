@@ -145,21 +145,106 @@ jobs:
             llvm-download llvm-compiler-rt-builtin-download llvm-libcxx-download \
             llvm-compiler-rt-download llvm-openmp-download winpthreads-download
           ninja -C build_x86_64 llvm-download rustup-download
+          # The pinned recipe also builds its compiler toolchain from moving
+          # branches (llvm release/23.x, mingw-w64 master, cppwinrt master), and
+          # every run re-clones them, so an upstream push can break a release
+          # build with no change here. mingw-w64's 2026-12-08 winpthreads/CRT
+          # series broke the aarch64 libc++ build (alpha42-r1/r2). Hold the
+          # revisions the last good candidate (alpha41-r2, run 47061175551)
+          # built. To move a hold, change it here and let the pull_request
+          # trigger of this workflow prove the new toolchain.
+          # Each hold lists the toolchain stamps to clear when the tree moves,
+          # as build-dir/package; ExternalProject DEPENDS rebuilds the rest.
+          hold_toolchain() {
+            local name=$1 pin=$2 src="src_packages/$1" entry dir pkg
+            shift 2
+            test -d "$src/.git"
+            # At the pin, or at the pin plus one recipe patch commit (applied
+            # by `git am` under this job's github-actions identity): keep. An
+            # upstream commit on top of the pin is not kept.
+            if [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ] || {
+                 [ "$(git -C "$src" rev-parse -q --verify HEAD^ || true)" = "$pin" ] &&
+                 [ "$(git -C "$src" log -1 --format=%cn)" = github-actions ]; }; then
+              return 0
+            fi
+            git -C "$src" am --abort >/dev/null 2>&1 || true
+            git -C "$src" fetch -q --filter=tree:0 origin "$pin" || true
+            git -C "$src" reset -q --hard "$pin"
+            for entry in "$@"; do
+              dir=${entry%%/*} pkg=${entry#*/}
+              rm -f "$dir/toolchain/$pkg-prefix/src/$pkg-stamp/$pkg-"{patch,configure,build,install,done}
+            done
+            echo "$name held at $pin"
+          }
+          hold_toolchain mingw-w64 38da246f8b5ba7bf4a8c7f01fca63febd2de53a1 \
+            build_aarch64/mingw-w64 build_aarch64/mingw-w64-headers \
+            build_aarch64/mingw-w64-crt build_aarch64/winpthreads \
+            build_aarch64/gendef build_aarch64/widl
+          hold_toolchain llvm 07d1eed783f3672af9c2d126a13339cad0fe0273 \
+            build_x86_64/llvm build_aarch64/llvm \
+            build_aarch64/llvm-compiler-rt-builtin build_aarch64/llvm-libcxx \
+            build_aarch64/llvm-compiler-rt build_aarch64/llvm-openmp
+          hold_toolchain cppwinrt 4ce59bb813cc87b13661434ab8b1d8c82065a41c \
+            build_aarch64/cppwinrt
+          # Print only the steps that failed in this run: their logs were
+          # written after the marker but their ExternalProject stamps were not
+          # touched afterwards. A restored cache can hold a stale stamp from an
+          # earlier success, which ninja leaves in place when the rerun fails.
+          dump_failed_steps() {
+            find build_aarch64 build_x86_64 -type f -name '*-err.log' \
+                -newer "$RUNNER_TEMP/mpv-build-start" -print 2>/dev/null |
+              while read -r err; do
+                stamp="${err%-err.log}"
+                [ "$stamp" -nt "$err" ] && continue
+                echo "::group::Failed step ${stamp##*/}"
+                # Warnings can push the first errors out of a plain tail, so
+                # print the failing commands and the first errors (with their
+                # include chain) before the tail.
+                echo "--- failing commands"
+                grep -A1 '^FAILED:' "${stamp}-out.log" 2>/dev/null | head -n 12 || true
+                echo "--- first errors"
+                # Compiler diagnostics land in the -out.log (ninja's stdout).
+                cat "${stamp}-out.log" "$err" 2>/dev/null |
+                  grep -v -e 'nullability' -e "insert '_N" |
+                  grep -m 12 -B 12 -A 6 -E '(fatal )?error:' | head -n 300 || true
+                echo "--- end of the log"
+                tail -n 60 "${stamp}-out.log" 2>/dev/null || true
+                tail -n 60 "$err"
+                echo "::endgroup::"
+                echo "::error title=Media build step failed::${stamp##*/} (see the group above)"
+              done || true
+          }
+          touch "$RUNNER_TEMP/mpv-build-start"
           if ! ninja -C build_x86_64 llvm; then
-            find build_x86_64/toolchain/llvm-prefix/src -type f -iname '*build*.log' \
-              -print -exec tail -n 120 {} \;
+            dump_failed_steps
             exit 1
           fi
           ninja -C build_x86_64 rustup
           ninja -C build_x86_64 cargo-clean
+          # libc++ must compile against its own build-tree headers only. The
+          # restored cache keeps the previous build's installed libc++ headers
+          # in the sysroot, which the cross clang searches after -I. Without
+          # -nostdinc++ (missing from alpha42-r1/r2 and this PR's runs), the
+          # build tree's <string.h> include_next reaches that installed copy,
+          # whose include guard is already set, instead of mingw's <string.h>,
+          # and memcpy/memcmp/strlen go undeclared. A cold build has no
+          # installed copy, so whenever libc++ is about to be rebuilt, remove
+          # it and reconfigure libc++ from scratch; its install step puts
+          # fresh headers back.
+          libcxx=build_aarch64/toolchain/llvm-libcxx-prefix/src
+          ninja -C build_aarch64 -n llvm-clang > "$RUNNER_TEMP/llvm-clang-plan.txt"
+          if grep -q "step for 'llvm-libcxx'" "$RUNNER_TEMP/llvm-clang-plan.txt"; then
+            rm -rf build_aarch64/aarch64-w64-mingw32/include/c++ "$libcxx/llvm-libcxx-build"
+            # ExternalProject creates the build directory in its mkdir step,
+            # which is not rerun: recreate it empty for the configure step.
+            mkdir -p "$libcxx/llvm-libcxx-build"
+            rm -f "$libcxx/llvm-libcxx-stamp/llvm-libcxx-"{configure,build,install,done}
+            echo "Rebuilding llvm-libcxx without the stale installed libc++ headers"
+          fi
           if ! ninja -C build_aarch64 llvm-clang; then
-            find build_aarch64 -type f -name '*configure*.log' \
-              -print -exec tail -n 100 {} \;
-            find build_x86_64 -type f -name '*configure*.log' \
-              -print -exec tail -n 100 {} \;
+            dump_failed_steps
             exit 1
           fi
-          touch "$RUNNER_TEMP/mpv-build-start"
           build_ok=true
           # The recipe leaves curl out of its aggregate download target, so on a
           # cold cache curl has no source tree until now. curl-download also
@@ -184,23 +269,14 @@ jobs:
             ninja -C build_aarch64 mpv || build_ok=false
           fi
           if ! "$build_ok"; then
-            # Print only the step that failed in this run: its log was written
-            # after the marker but its ExternalProject stamp was never touched.
-            find build_aarch64 build_x86_64 -type f -name '*-err.log' \
-                -newer "$RUNNER_TEMP/mpv-build-start" -print 2>/dev/null |
-              while read -r err; do
-                stamp="${err%-err.log}"
-                [ -f "$stamp" ] && continue
-                echo "::group::Failed step ${stamp##*/}"
-                tail -n 60 "${stamp}-out.log" 2>/dev/null || true
-                tail -n 120 "$err"
-                echo "::endgroup::"
-              done
+            dump_failed_steps
             exit 1
           fi
           ninja -C build_aarch64 mpv-packaging
       - name: Save pinned media toolchain cache
-        if: always()
+        # Only a tree that built cleanly is reused: a failed run's half-built
+        # state was restored by alpha42-r2 and failed identically in 3 minutes.
+        if: success()
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
