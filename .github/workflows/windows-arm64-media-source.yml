@@ -235,6 +235,9 @@ jobs:
           ninja -C build_aarch64 -n llvm-clang > "$RUNNER_TEMP/llvm-clang-plan.txt"
           if grep -q "step for 'llvm-libcxx'" "$RUNNER_TEMP/llvm-clang-plan.txt"; then
             rm -rf build_aarch64/aarch64-w64-mingw32/include/c++ "$libcxx/llvm-libcxx-build"
+            # ExternalProject creates the build directory in its mkdir step,
+            # which is not rerun: recreate it empty for the configure step.
+            mkdir -p "$libcxx/llvm-libcxx-build"
             rm -f "$libcxx/llvm-libcxx-stamp/llvm-libcxx-"{configure,build,install,done}
             echo "Rebuilding llvm-libcxx without the stale installed libc++ headers"
           fi
