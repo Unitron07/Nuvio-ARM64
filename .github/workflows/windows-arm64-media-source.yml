@@ -203,7 +203,10 @@ jobs:
                 echo "--- failing commands"
                 grep -A1 '^FAILED:' "${stamp}-out.log" 2>/dev/null | head -n 12 || true
                 echo "--- first errors"
-                grep -m 12 -B 6 -A 10 -E '(fatal )?error:' "$err" | head -n 260 || true
+                # Compiler diagnostics land in the -out.log (ninja's stdout).
+                cat "${stamp}-out.log" "$err" 2>/dev/null |
+                  grep -v -e 'nullability' -e "insert '_N" |
+                  grep -m 12 -B 12 -A 6 -E '(fatal )?error:' | head -n 300 || true
                 echo "--- end of the log"
                 tail -n 60 "${stamp}-out.log" 2>/dev/null || true
                 tail -n 60 "$err"
