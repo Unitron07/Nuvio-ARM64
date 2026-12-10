@@ -1,13 +1,12 @@
 package com.nuvio.app.core.storage
 
+import co.touchlab.kermit.Logger
 import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.platform.win32.WinCrypt
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.StandardCopyOption
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Base64
@@ -18,6 +17,7 @@ import kotlin.io.path.exists
 
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
+    private val log = Logger.withTag("DesktopStorage")
     private val stores = mutableMapOf<String, Store>()
     private val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
     private const val protectedSecretPrefix = "NUVIO-DPAPI-SECRET-1:"
@@ -224,20 +224,13 @@ internal object DesktopStorage {
         }
 
         private fun persist() {
-            Files.createDirectories(file.parent)
-            val pending = Files.createTempFile(file.parent, file.fileName.toString(), ".pending")
-            try {
-                Files.newOutputStream(pending).use { output ->
-                    properties.store(output, "Nuvio desktop preferences")
+            runCatching {
+                DesktopCache.writeAtomically(file) { pending ->
+                    Files.newOutputStream(pending).use { output ->
+                        properties.store(output, "Nuvio desktop preferences")
+                    }
                 }
-                try {
-                    Files.move(pending, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(pending, file, StandardCopyOption.REPLACE_EXISTING)
-                }
-            } finally {
-                Files.deleteIfExists(pending)
-            }
+            }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }
         }
     }
 }
