@@ -90,6 +90,19 @@ typedef struct mpv_event_end_file {
     int error;
 } mpv_event_end_file;
 
+// Stable values from libmpv's client.h (mpv_log_level); a lower value is
+// more severe.
+typedef enum mpv_log_level {
+    MPV_LOG_LEVEL_NONE = 0,
+    MPV_LOG_LEVEL_FATAL = 10,
+    MPV_LOG_LEVEL_ERROR = 20,
+    MPV_LOG_LEVEL_WARN = 30,
+    MPV_LOG_LEVEL_INFO = 40,
+    MPV_LOG_LEVEL_V = 50,
+    MPV_LOG_LEVEL_DEBUG = 60,
+    MPV_LOG_LEVEL_TRACE = 70,
+} mpv_log_level;
+
 typedef struct mpv_event_log_message {
     const char *prefix;
     const char *level;
