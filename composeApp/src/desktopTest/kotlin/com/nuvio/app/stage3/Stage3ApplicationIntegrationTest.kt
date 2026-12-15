@@ -62,14 +62,18 @@ class Stage3ApplicationIntegrationTest {
             AddonStorage.saveInstalledAddonUrls(1, listOf(manifestUrl))
             AddonStorage.saveAddonEnabledStates(1, mapOf(manifestUrl to true))
             try {
-                suspend fun settled() = withTimeout(5000) {
-                    AddonRepository.uiState.first { it.addons.size == 1 && !it.addons.single().isRefreshing }.addons.single()
+                // refreshAddon starts its worker asynchronously, so the state can still be the
+                // previous settled one when it returns. Wait for the outcome under test instead.
+                suspend fun settled(outcome: (ManagedAddon) -> Boolean = { true }) = withTimeout(5000) {
+                    AddonRepository.uiState.first {
+                        it.addons.size == 1 && !it.addons.single().isRefreshing && outcome(it.addons.single())
+                    }.addons.single()
                 }
                 AddonRepository.initialize()
                 assertEquals("org.nuvio.stage3.fixture", settled().manifest?.id)
                 fixture.manifestStatus = 503
                 AddonRepository.refreshAddon(manifestUrl, true)
-                assertNotNull(settled().errorMessage)
+                assertNotNull(settled { it.errorMessage != null }.errorMessage)
                 fixture.manifestStatus = 200
                 // Wait for the refresh worker's finally block to remove its job;
                 // clear/init also models restoration without an external sync service.
