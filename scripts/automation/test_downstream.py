@@ -110,6 +110,40 @@ class SyncTests(unittest.TestCase):
             return BASE + "\trefs/heads/main"
         return "file.kt" if args[0] == "diff" else "commit"
 
+    @patch.object(d, "ancestry", return_value=False)
+    def test_new_upstream_lfs_objects_are_mirrored_before_merging(self, ancestor):
+        oid = "a" * 64
+        def lfs_git(*args, **kwargs):
+            if args[:2] == ("lfs", "ls-files"):
+                return f"{oid} - native/macos/runtime/arm64/libmpv.2.dylib\n"
+            return self.fake_git(*args, **kwargs)
+        with patch.object(d, "git", side_effect=lfs_git) as git, \
+             patch.object(d.subprocess, "run", return_value=Mock(returncode=0)):
+            d.sync(self.api, "test/repo", "up/repo", "Dev")
+        calls = [c for c in git.call_args_list if c.args[0] == "lfs"]
+        fetch = next(c for c in calls if c.args[1] == "fetch")
+        self.assertEqual(fetch.args[2], "https://github.com/up/repo.git")
+        self.assertIn("--include=native/macos/runtime/arm64/libmpv.2.dylib", fetch.args)
+        self.assertFalse(fetch.kwargs.get("authenticated"))
+        push = next(c for c in calls if c.args[1] == "push")
+        self.assertEqual(push.args[2:], ("origin", "--object-id", oid))
+        self.assertTrue(push.kwargs.get("authenticated"))
+        order = [c.args[0] for c in git.call_args_list]
+        self.assertLess(order.index("lfs"), order.index("commit"))
+
+    @patch.object(d, "ancestry", return_value=False)
+    def test_no_new_lfs_objects_means_no_lfs_traffic(self, ancestor):
+        with patch.object(d, "git", side_effect=self.fake_git) as git, \
+             patch.object(d.subprocess, "run", return_value=Mock(returncode=0)):
+            d.sync(self.api, "test/repo", "up/repo", "Dev")
+        self.assertFalse(any(c.args[:2] in (("lfs", "fetch"), ("lfs", "push")) for c in git.call_args_list))
+
+    def test_unexpected_lfs_paths_are_refused(self):
+        listing = f"{'b' * 64} * odd,path*.dylib"
+        with patch.object(d, "git", return_value=listing):
+            with self.assertRaisesRegex(RuntimeError, "unexpected paths"):
+                d.mirror_lfs_objects("up/repo", "c" * 40, SHA)
+
     @patch.object(d, "ancestry", return_value=True)
     def test_no_changes_has_no_mutations(self, ancestor):
         with patch.object(d, "git", side_effect=self.fake_git):
