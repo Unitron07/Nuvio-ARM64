@@ -64,6 +64,7 @@ internal object NativePlayerBridge {
         lavfOptions: String,
         playWhenReady: Boolean,
         initialPositionMs: Long,
+        initialProgressFraction: Float,
         controlsPageUrl: String,
         decoderPriority: Int,
         nvidiaRtxSuperResolutionEnabled: Boolean,
@@ -124,6 +125,7 @@ internal object NativePlayerBridge {
         width: Int,
         height: Int,
     )
+    external fun macosVideoApplications(): Array<String>
     external fun setMacosWindowFullscreen(windowViewPtr: Long, fullscreen: Boolean)
 
     external fun setSubtitleVisible(handle: Long, visible: Boolean)
@@ -152,10 +154,7 @@ internal object NativePlayerBridge {
     external fun shutdownWebView2Warmup()
     external fun setWindowsDisplaySleepInhibited(inhibited: Boolean): Boolean
 
-    val controlsPageUrl: String by lazy {
-        ensureLoaded()
-        controlsPageAssets.url
-    }
+    val controlsPageUrl: String get() = controlsPageAssets.url
     private val controlsPageAssets: ControlsPageAssets by lazy { exportControlsPageAssets() }
 
     fun preloadAsync() {
