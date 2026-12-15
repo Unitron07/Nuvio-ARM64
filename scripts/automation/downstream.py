@@ -126,6 +126,33 @@ def ancestry(older, newer, cwd=None):
 
 
 SYNC_PREFIX = "automation/upstream-"
+LFS_LISTING = re.compile(r"([0-9a-f]{64}) [*-] (\S(?:.*\S)?)")
+LFS_SAFE_PATH = re.compile(r"[A-Za-z0-9._/+@-]+")
+
+
+def mirror_lfs_objects(upstream, previous, candidate):
+    """Upload the Git LFS objects upstream added since the integrated ancestor.
+
+    LFS storage is per repository, and GitHub rejects any push that references an
+    object this repository does not hold (GH008). Without this, a bot merge, or a
+    hand-resolved one, that brings new upstream LFS files cannot be pushed at all.
+    Runs before the merge attempt so the objects are here for a hand resolution too.
+    """
+    objects = {}
+    for line in git("lfs", "ls-files", "--long", previous, candidate).splitlines():
+        match = LFS_LISTING.fullmatch(line.strip())
+        if match:
+            objects[match.group(1)] = match.group(2)
+    if not objects:
+        return
+    paths = sorted(set(objects.values()))
+    unsafe = [path for path in paths if not LFS_SAFE_PATH.fullmatch(path)]
+    if unsafe:
+        raise RuntimeError(f"Refusing to build an LFS include pattern from unexpected paths: {unsafe}")
+    # Public upstream: fetch anonymously, so this repository's token is never sent there.
+    git("lfs", "fetch", f"https://github.com/{upstream}.git", candidate, "--include=" + ",".join(paths))
+    git("lfs", "push", "origin", "--object-id", *sorted(objects), authenticated=True)
+    summary(f"Mirrored {len(objects)} upstream Git LFS object(s) into this repository.")
 
 
 def close_superseded(api, repo, new_number, candidate):
@@ -167,6 +194,7 @@ def sync(api, repo, upstream, branch, tag=""):
     if ancestry(candidate, base):
         summary(f"No upstream changes: {candidate} is integrated.")
         return
+    mirror_lfs_objects(upstream, previous, candidate)
     name = f"{SYNC_PREFIX}{candidate}"
     prs = api.pages(f"repos/{repo}/pulls?state=all&head={repo.split('/')[0]}:{name}&base=main")
     existing = next(iter(prs), None)

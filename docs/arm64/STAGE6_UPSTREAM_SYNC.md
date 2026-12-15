@@ -149,3 +149,16 @@ scrolling. The fallback covers surfaces the fork never wired up, such as
 dialogs, popups and menus. New upstream settings pages use the plain
 `LazyColumn`, so they scroll through the fallback without fork momentum. This
 needs Surface validation before any candidate build.
+
+## Git LFS objects from upstream
+
+Git LFS storage is per repository, and GitHub rejects a push that references an
+LFS object the repository does not hold (`GH008`). Upstream keeps its macOS and
+Windows media runtimes in LFS, so any upstream change to them made every merge
+branch unpushable, whether the bot or a person resolved it. Before each merge
+attempt, the sync now lists the LFS files upstream changed since the integrated
+ancestor (`git lfs ls-files <ancestor> <candidate>`), fetches those objects from
+upstream anonymously and uploads them here with the workflow token. It runs even
+when the merge then stops on conflicts, so the objects are already present for
+the hand resolution. Paths outside a plain character set stop the run instead of
+being turned into an include pattern.
