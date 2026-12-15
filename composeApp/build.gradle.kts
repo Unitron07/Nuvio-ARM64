@@ -1209,8 +1209,11 @@ tasks.withType<JavaExec>().matching { it.name == "desktopRun" }.configureEach {
 tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
     javaLauncher.set(desktopLauncher)
     jvmArgs("--add-opens=java.desktop/java.awt.event=ALL-UNNAMED")
+    // ARM64 fork: keep upstream's fresh per-run profile, but create it under the
+    // Stage 3 test profile directory so the fork's storage tests can verify isolation.
+    val profileRoot = layout.buildDirectory.dir("stage3-test-profile").get().asFile
     doFirst {
-        val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
+        val profile = Files.createTempDirectory(Files.createDirectories(profileRoot.toPath()), "profile-").toFile()
         systemProperty("user.home", profile.absolutePath)
         environment("HOME", profile.absolutePath)
         environment("XDG_CONFIG_HOME", profile.resolve("config").absolutePath)
