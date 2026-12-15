@@ -24,7 +24,7 @@ class Stage3PlaybackFailureTest {
             resolveControlsPage = { "about:blank" },
             isHostDisplayable = { true },
             resolveHostView = { 1L },
-            nativeCreate = { _, source, _, _, _, _, _, _, _, _, sink ->
+            nativeCreate = { _, source, _, _, _, _, _, _, _, _, _, sink ->
                 val index = source.last().digitToInt()
                 sinks[index] = sink
                 started[index].countDown()
@@ -33,7 +33,7 @@ class Stage3PlaybackFailureTest {
             },
             nativeDispose = { disposed += it },
         )
-        fun attach(index: Int) = controller.attach("http://127.0.0.1/source$index", emptyMap(), "", true, 0L, 0, false) {
+        fun attach(index: Int) = controller.attach("http://127.0.0.1/source$index", emptyMap(), "", true, 0L, decoderPriority = 0, nvidiaRtxSuperResolutionEnabled = false) {
             errors += "$index:$it"
             reported[index].countDown()
         }
