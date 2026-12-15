@@ -3,7 +3,6 @@ import json
 import os
 import re
 import time
-import urllib.parse
 import urllib.request
 
 from downstream import GitHub, summary, validate_repo, version
@@ -28,20 +27,30 @@ def graphql(token, query, variables):
 
 
 def merge_validated_sync(api, repo, source, upstream_tag):
-    owner = repo.split("/", 1)[0]
     if not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("Immutable source SHA required")
     if upstream_tag:
         version(upstream_tag, 1, 1)
-    ref = f"automation/upstream-{source}"
-    prs = api.pages(f"repos/{repo}/pulls?state=open&head={owner}:{urllib.parse.quote(ref, safe='')}&base=main")
+    # Validation runs on the sync PR's head commit (the downstream merge), while the bot
+    # names the branch after the upstream candidate. Find the PR by its head commit, then
+    # check that the branch's upstream candidate is that commit or one of its parents.
+    prs = [pr for pr in api.pages(f"repos/{repo}/pulls?state=open&base=main")
+           if (pr.get("head") or {}).get("sha") == source
+           and ((pr.get("head") or {}).get("repo") or {}).get("full_name") == repo]
     if len(prs) != 1:
         raise RuntimeError(f"Expected one open exact-source sync PR, found {len(prs)}")
     pr = prs[0]
+    match = re.fullmatch(r"automation/upstream-([0-9a-f]{40})", (pr.get("head") or {}).get("ref") or "")
+    if not match:
+        raise RuntimeError("Sync PR identity or base does not match the validated candidate")
+    candidate = match.group(1)
+    if candidate != source:
+        commit = api.request("GET", f"repos/{repo}/commits/{source}")
+        if candidate not in {parent.get("sha") for parent in (commit or {}).get("parents") or []}:
+            raise RuntimeError("Sync PR identity or base does not match the validated candidate")
     labels = {label["name"] for label in pr.get("labels") or []}
     if ((pr.get("user") or {}).get("login") != "github-actions[bot]"
             or (pr.get("head") or {}).get("sha") != source
-            or (pr.get("head") or {}).get("ref") != ref
             or ((pr.get("head") or {}).get("repo") or {}).get("full_name") != repo
             or (pr.get("base") or {}).get("ref") != "main"
             or "upstream-sync" not in labels):
