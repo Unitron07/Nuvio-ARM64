@@ -70,5 +70,14 @@
     "revision": 3,
     "package_sequence": 8,
     "delivery_recipient": "age12yrxaa67csgxu5cp662yjc4y4h8m9pl40qjy6nktcdr4l3vjt9es9jrqpu"
+  },
+  "beta44-r1": {
+    "release_id": 482282514,
+    "upstream_tag": "0.1.44-beta",
+    "upstream_sha": "e0625970a7e5770780c90afb5daf435492607394",
+    "downstream_sha": "6a16f0049cfed390011fb323500dad439bfca66e",
+    "revision": 1,
+    "package_sequence": 9,
+    "delivery_recipient": "age12yrxaa67csgxu5cp662yjc4y4h8m9pl40qjy6nktcdr4l3vjt9es9jrqpu"
   }
 }
