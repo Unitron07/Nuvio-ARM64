@@ -304,16 +304,21 @@ std::string jstringToUtf8(JNIEnv *env, jstring value) {
     return result;
 }
 
-jstring utf8ToJstring(JNIEnv *env, const std::string &value) {
-    return env->NewStringUTF(value.c_str());
-}
-
 jstring utf8ToJstringChecked(JNIEnv *env, const char *value) {
     glong length = 0;
     gunichar2 *utf16 = g_utf8_to_utf16(value ? value : "", -1, nullptr, &length, nullptr);
     if (!utf16) return nullptr;
     jstring result = env->NewString(reinterpret_cast<const jchar *>(utf16), (jsize)length);
     g_free(utf16);
+    return result;
+}
+
+jstring utf8ToJstring(JNIEnv *env, const std::string &value) {
+    jstring result = utf8ToJstringChecked(env, value.c_str());
+    if (result || env->ExceptionCheck()) return result;
+    gchar *valid = g_utf8_make_valid(value.c_str(), -1);
+    result = utf8ToJstringChecked(env, valid);
+    g_free(valid);
     return result;
 }
 
@@ -1914,7 +1919,7 @@ JNIEXPORT jboolean JNICALL NP(initGtkEarly)(JNIEnv *, jobject) {
 JNIEXPORT jlong JNICALL NP(create)(
     JNIEnv *env, jobject /*thiz*/, jlong hostViewPtr, jstring sourceUrl,
     jobjectArray headerLines, jstring lavfOptions, jboolean playWhenReady, jlong initialPositionMs,
-    jstring controlsPageUrl, jint decoderPriority,
+    jfloat initialProgressFraction, jstring controlsPageUrl, jint decoderPriority,
     jboolean /*nvidiaRtxSuperResolutionEnabled*/, jboolean /*nvidiaRtxHdrEnabled*/, jobject eventSink) {
 
     // libmpv requires LC_NUMERIC=C (e.g. non-"C" locales with comma
@@ -2020,8 +2025,10 @@ JNIEXPORT jlong JNICALL NP(create)(
         if (!lavf.empty()) {
             mpv_set_option_string(m, "demuxer-lavf-o", lavf.c_str());
         }
-        if (initialPositionMs > 0) {
-            std::string start = std::to_string(initialPositionMs / 1000.0);
+        if (initialPositionMs > 0 || initialProgressFraction > 0) {
+            std::string start = initialPositionMs > 0
+                ? std::to_string(initialPositionMs / 1000.0)
+                : std::to_string(initialProgressFraction * 100.0) + "%";
             mpv_set_option_string(m, "start", start.c_str());
         }
         if (!playWhenReady) {
