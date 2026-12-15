@@ -10,6 +10,7 @@ import release_notes as n
 
 SHA = "a" * 40
 BASE = "b" * 40
+MERGE = "c" * 40
 RECIPIENT = "age1" + "a" * 58
 
 
@@ -199,30 +200,54 @@ class AllocationTests(unittest.TestCase):
 
 
 class MergeValidatedSyncTests(unittest.TestCase):
+    # The bot names the branch after the upstream candidate (SHA); validation runs on the
+    # PR's head, the downstream merge commit (MERGE) whose parents are main and SHA.
     def pr(self, **extra):
         return {"number": 7, "html_url": "https://pr/7", "draft": False, "node_id": "n",
                 "user": {"login": "github-actions[bot]"}, "labels": [{"name": "upstream-sync"}],
                 "base": {"ref": "main"},
-                "head": {"sha": SHA, "ref": f"automation/upstream-{SHA}", "repo": {"full_name": "me/fork"}}} | extra
+                "head": {"sha": MERGE, "ref": f"automation/upstream-{SHA}", "repo": {"full_name": "me/fork"}}} | extra
 
-    def run_merge(self, listed, fetched, tag="0.1.41-alpha"):
+    def run_merge(self, listed, fetched, tag="0.1.41-alpha", source=MERGE, parents=(BASE, SHA)):
         api = Mock()
-        api.pages.return_value = [listed]
-        responses = list(fetched) + [{"merged": True, "sha": BASE}, None]
+        api.pages.return_value = listed if isinstance(listed, list) else [listed]
+        commit = [] if source == SHA else [{"parents": [{"sha": parent} for parent in parents]}]
+        responses = commit + list(fetched) + [{"merged": True, "sha": BASE}, None]
         api.request.side_effect = lambda method, path, data=None: responses.pop(0)
         with patch.object(m, "summary"), patch.object(m.time, "sleep"):
-            m.merge_validated_sync(api, "me/fork", SHA, tag)
+            m.merge_validated_sync(api, "me/fork", source, tag)
         return api
 
     def test_dev_sync_is_left_for_review(self):
         api = self.run_merge(self.pr(), [], tag="")
-        api.request.assert_not_called()
+        self.assertEqual([c.args[0] for c in api.request.call_args_list], ["GET"])
 
     def test_waits_for_mergeability_then_merges_and_redispatches_monitor(self):
         api = self.run_merge(self.pr(), [self.pr(mergeable=None), self.pr(mergeable=True)])
         methods = [(c.args[0], c.args[1]) for c in api.request.call_args_list]
+        self.assertEqual(methods[0], ("GET", f"repos/me/fork/commits/{MERGE}"))
         self.assertIn(("PUT", "repos/me/fork/pulls/7/merge"), methods)
         self.assertIn(("POST", "repos/me/fork/actions/workflows/upstream-release-monitor.yml/dispatches"), methods)
+
+    def test_finds_the_sync_pr_by_head_commit_among_open_prs(self):
+        other = self.pr(number=8, head={"sha": BASE, "ref": "feature", "repo": {"full_name": "me/fork"}})
+        api = self.run_merge([other, self.pr()], [self.pr(mergeable=True)])
+        self.assertIn(("PUT", "repos/me/fork/pulls/7/merge"), [(c.args[0], c.args[1]) for c in api.request.call_args_list])
+
+    def test_fast_forward_sync_needs_no_parent_lookup(self):
+        head = {"sha": SHA, "ref": f"automation/upstream-{SHA}", "repo": {"full_name": "me/fork"}}
+        api = self.run_merge(self.pr(head=head), [self.pr(head=head, mergeable=True)], source=SHA)
+        self.assertFalse(any("/commits/" in c.args[1] for c in api.request.call_args_list))
+        self.assertIn(("PUT", "repos/me/fork/pulls/7/merge"), [(c.args[0], c.args[1]) for c in api.request.call_args_list])
+
+    def test_branch_candidate_must_be_a_parent_of_the_validated_head(self):
+        with self.assertRaisesRegex(RuntimeError, "identity"):
+            self.run_merge(self.pr(), [], parents=(BASE, "d" * 40))
+
+    def test_no_open_pr_for_the_validated_head_is_refused(self):
+        with self.assertRaisesRegex(RuntimeError, "found 0"):
+            self.run_merge(self.pr(head={"sha": BASE, "ref": f"automation/upstream-{SHA}",
+                                         "repo": {"full_name": "me/fork"}}), [])
 
     def test_conflicted_or_unknown_is_not_merged(self):
         api = self.run_merge(self.pr(), [self.pr(mergeable=False)])
