@@ -4148,9 +4148,94 @@ window.addEventListener("blur", () => {
   }
 });
 
+// Touch double-tap seek, like mobile video players: double-tap the left side to
+// go back 10s, the right side to go forward 10s. Keep tapping the same side to
+// stack more 10s jumps. The middle of the screen keeps the old double-tap
+// behaviour (fullscreen), and mouse double-clicks are unchanged.
+const TOUCH_SEEK_LEFT_BOUNDARY = 0.4;
+const TOUCH_SEEK_RIGHT_BOUNDARY = 0.6;
+const TOUCH_DOUBLE_TAP_MS = 300;
+const TOUCH_DOUBLE_TAP_SLOP_PX = 48;
+const TOUCH_SEEK_CONTINUE_MS = 700;
+const TOUCH_SEEK_STEP_SECONDS = 10;
+
+let lastRootPointerType = "mouse";
+let lastTouchTap = null;
+let touchSeekSide = null;
+let touchSeekTotalSeconds = 0;
+let touchSeekActiveUntil = 0;
+let touchSeekResetTimer = 0;
+
+root.addEventListener("pointerdown", event => {
+  lastRootPointerType = event.pointerType || "mouse";
+}, true);
+
+const isTouchPointer = () => lastRootPointerType === "touch" || lastRootPointerType === "pen";
+
+const touchSeekSideForX = clientX => {
+  const width = window.innerWidth;
+  if (width <= 0) return null;
+  if (clientX < width * TOUCH_SEEK_LEFT_BOUNDARY) return "back";
+  if (clientX > width * TOUCH_SEEK_RIGHT_BOUNDARY) return "forward";
+  return null;
+};
+
+const performTouchSeek = side => {
+  window.clearTimeout(tapTimer);
+  clearSuppressNextRootClick();
+  if (touchSeekSide !== side) {
+    touchSeekSide = side;
+    touchSeekTotalSeconds = 0;
+  }
+  touchSeekTotalSeconds += TOUCH_SEEK_STEP_SECONDS;
+  touchSeekActiveUntil = performance.now() + TOUCH_SEEK_CONTINUE_MS;
+  // The keyboard variants seek 10s without popping the controls open.
+  send(side === "back" ? "keyboardSeekBack" : "keyboardSeekForward", 0);
+  showPlayerToast(`${side === "back" ? "-" : "+"}${touchSeekTotalSeconds}s`);
+  window.clearTimeout(touchSeekResetTimer);
+  touchSeekResetTimer = window.setTimeout(() => {
+    touchSeekSide = null;
+    touchSeekTotalSeconds = 0;
+  }, TOUCH_SEEK_CONTINUE_MS);
+};
+
+// Returns true when the tap was used for seeking.
+const handleTouchSeekTap = event => {
+  if (!isTouchPointer() || state.isInPip || isHoldSpeedActive) return false;
+  if (playbackErrorText() || isControlsSurfaceEvent(event)) {
+    lastTouchTap = null;
+    return false;
+  }
+  const side = touchSeekSideForX(event.clientX);
+  if (!side) {
+    lastTouchTap = null;
+    return false;
+  }
+  const now = performance.now();
+  if (touchSeekSide === side && now < touchSeekActiveUntil) {
+    lastTouchTap = null;
+    performTouchSeek(side);
+    return true;
+  }
+  if (lastTouchTap && lastTouchTap.side === side && now - lastTouchTap.time <= TOUCH_DOUBLE_TAP_MS &&
+      Math.abs(event.clientX - lastTouchTap.x) <= TOUCH_DOUBLE_TAP_SLOP_PX &&
+      Math.abs(event.clientY - lastTouchTap.y) <= TOUCH_DOUBLE_TAP_SLOP_PX) {
+    lastTouchTap = null;
+    performTouchSeek(side);
+    return true;
+  }
+  lastTouchTap = { side, time: now, x: event.clientX, y: event.clientY };
+  return false;
+};
+
 root.addEventListener("click", event => {
   if (event.button !== 0) return;
   if (isPipLocked) return;
+  if (handleTouchSeekTap(event)) {
+    event.stopPropagation();
+    event.preventDefault();
+    return;
+  }
   if (suppressNextRootClick) {
     clearSuppressNextRootClick();
     window.clearTimeout(tapTimer);
@@ -4160,9 +4245,14 @@ root.addEventListener("click", event => {
   }
   if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
   window.clearTimeout(tapTimer);
+  // On the sides a touch tap may be the first half of a double-tap seek, so
+  // give the second tap time to arrive before treating it as play/pause.
+  const singleTapDelayMs = isTouchPointer() && !state.isInPip && touchSeekSideForX(event.clientX)
+    ? TOUCH_DOUBLE_TAP_MS + 20
+    : 220;
   tapTimer = window.setTimeout(() => {
     requestPlaybackState("setPlaybackStateQuiet", false);
-  }, 220);
+  }, singleTapDelayMs);
 });
 
 root.addEventListener("pointerdown", event => {
@@ -4211,6 +4301,9 @@ root.addEventListener("dblclick", event => {
   if (isPipLocked) return;
   if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
   event.preventDefault();
+  // Touch double-taps on the sides are seeks (handled in the click listener),
+  // not a fullscreen toggle.
+  if (isTouchPointer() && !state.isInPip && touchSeekSideForX(event.clientX)) return;
   window.clearTimeout(tapTimer);
   if (state.isInPip) {
     send("pictureInPicture", 0);
