@@ -1412,7 +1412,7 @@ kotlin {
                 implementation(libs.jna.platform)
                 implementation(libs.dbus.java.core)
                 implementation(libs.dbus.java.transport.native.unixsocket)
-                implementation(files("libs/nuvio-engine-jvm-0.1.8.jar"))
+                implementation(files("libs/nuvio-engine-jvm-0.1.9.jar"))
                 implementation(
                     files(downloadDesktopAudioSyncRuntime.map { task -> task.flatMap { it.outputFile } })
                         .builtBy(downloadDesktopAudioSyncRuntime),
